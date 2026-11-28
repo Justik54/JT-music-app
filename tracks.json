@@ -2541,5 +2541,25 @@
     "cover": "https://images.genius.com/a6f54645126b627426e66b7ceeeb0c42.1000x1000x1.png",
     "duration": 160,
     "id": "1dpxirk"
+  },
+  {
+    "title": "1995",
+    "artist": "МС Гриб",
+    "artist_image": "https://assets.genius.com/images/default_cover_image.png",
+    "artist_url": "https://genius.com/artists/Mc-mushroom",
+    "album": "DJ MC GRIB VOL 1",
+    "year": "2024",
+    "release": "2024-11-10",
+    "featuring": [],
+    "producer": [],
+    "writers": [
+      "CMH"
+    ],
+    "label": "",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/2n4xsxdo.mp3",
+    "cover": "https://images.genius.com/04652b7b299c3b2b7f4afd053f434c74.1000x1000x1.jpg",
+    "duration": 160,
+    "id": "coxx9g"
   }
 ]
