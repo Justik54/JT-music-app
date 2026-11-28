@@ -2513,5 +2513,33 @@
     "cover": "https://images.genius.com/a6f54645126b627426e66b7ceeeb0c42.1000x1000x1.png",
     "duration": 81,
     "id": "n13t93"
+  },
+  {
+    "title": "Полный чемодан",
+    "artist": "SEEMEE (Ft. Brick Bazuka & the Chemodan)",
+    "artist_image": "https://images.genius.com/46c37e9ffecb69c307fbfcea05d3a993.1000x1000x1.jpg",
+    "artist_url": "https://genius.com/artists/Seemee",
+    "album": "TXC",
+    "year": "2021",
+    "release": "2021-06-25",
+    "featuring": [
+      "the Chemodan",
+      "Brick Bazuka"
+    ],
+    "producer": [
+      "sb220iq"
+    ],
+    "writers": [
+      "sb220iq",
+      "SEEMEE",
+      "Brick Bazuka",
+      "the Chemodan"
+    ],
+    "label": "MELON MUSIC, CPLUS",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/l6l00cyd.mp3",
+    "cover": "https://images.genius.com/a6f54645126b627426e66b7ceeeb0c42.1000x1000x1.png",
+    "duration": 160,
+    "id": "1dpxirk"
   }
 ]
