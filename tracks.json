@@ -2584,5 +2584,33 @@
     "cover": "https://images.genius.com/a6f54645126b627426e66b7ceeeb0c42.1000x1000x1.png",
     "duration": 159,
     "id": "1t94vhl"
+  },
+  {
+    "title": "Я болен",
+    "artist": "SEEMEE (Ft. YUNGWAY)",
+    "artist_image": "https://images.genius.com/46c37e9ffecb69c307fbfcea05d3a993.1000x1000x1.jpg",
+    "artist_url": "https://genius.com/artists/Seemee",
+    "album": "TXC",
+    "year": "2021",
+    "release": "2021-06-25",
+    "featuring": [
+      "YUNGWAY"
+    ],
+    "producer": [
+      "TonySouljah",
+      "DooMee"
+    ],
+    "writers": [
+      "DooMee",
+      "TonySouljah",
+      "YUNGWAY",
+      "SEEMEE"
+    ],
+    "label": "MELON MUSIC, CPLUS",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/w4ohqos2.mp3",
+    "cover": "https://images.genius.com/a6f54645126b627426e66b7ceeeb0c42.1000x1000x1.png",
+    "duration": 160,
+    "id": "1wro8iv"
   }
 ]
