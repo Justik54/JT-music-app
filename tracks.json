@@ -2637,5 +2637,31 @@
     "cover": "https://images.genius.com/a6f54645126b627426e66b7ceeeb0c42.1000x1000x1.png",
     "duration": 132,
     "id": "pkicar"
+  },
+  {
+    "title": "ОСУЖДАЮ",
+    "artist": "SODA LUV (Ft. BUSTER)",
+    "artist_image": "https://images.genius.com/51c5b25e7c2451d9e82b92a30eb2d317.1000x1000x1.jpg",
+    "artist_url": "https://genius.com/artists/Soda-luv",
+    "album": "КОТЬ! КОТЬ!",
+    "year": "2021",
+    "release": "2021-04-02",
+    "featuring": [
+      "BUSTER"
+    ],
+    "producer": [
+      "Heronwater Beats"
+    ],
+    "writers": [
+      "BUSTER",
+      "SODA LUV",
+      "Heronwater Beats"
+    ],
+    "label": "",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/0nzag2m1.mp3",
+    "cover": "https://pomf2.lain.la/f/48eky6tp.jpg",
+    "duration": 120,
+    "id": "ludwfc"
   }
 ]
