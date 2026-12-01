@@ -2663,5 +2663,30 @@
     "cover": "https://pomf2.lain.la/f/48eky6tp.jpg",
     "duration": 120,
     "id": "ludwfc"
+  },
+  {
+    "title": "Пудинг",
+    "artist": "SODA LUV",
+    "artist_image": "https://images.genius.com/51c5b25e7c2451d9e82b92a30eb2d317.1000x1000x1.jpg",
+    "artist_url": "https://genius.com/artists/Soda-luv",
+    "album": "Ничего личного",
+    "year": "2019",
+    "release": "2019-12-20",
+    "featuring": [],
+    "producer": [
+      "21production",
+      "klimonglue"
+    ],
+    "writers": [
+      "klimonglue",
+      "21production",
+      "SODA LUV"
+    ],
+    "label": "Rhymes Music",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/7o1rbmbz.mp3",
+    "cover": "https://pomf2.lain.la/f/8yo88pg0.jpg",
+    "duration": 96,
+    "id": "rqs780"
   }
 ]
