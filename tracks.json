@@ -2724,5 +2724,28 @@
     "cover": "https://pomf2.lain.la/f/u655aeeo.jpg",
     "duration": 99,
     "id": "a4b97o"
+  },
+  {
+    "title": "Эй, Алекса! Фристайл",
+    "artist": "SODA LUV",
+    "artist_image": "https://images.genius.com/51c5b25e7c2451d9e82b92a30eb2d317.1000x1000x1.jpg",
+    "artist_url": "https://genius.com/artists/Soda-luv",
+    "album": "Ничего личного",
+    "year": "2019",
+    "release": "2019-12-20",
+    "featuring": [],
+    "producer": [
+      "klimonglue"
+    ],
+    "writers": [
+      "klimonglue",
+      "SODA LUV"
+    ],
+    "label": "Rhymes Music",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/ulgc1gp6.mp3",
+    "cover": "https://pomf2.lain.la/f/8yo88pg0.jpg",
+    "duration": 120,
+    "id": "lrsf0j"
   }
 ]
