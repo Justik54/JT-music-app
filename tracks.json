@@ -2935,5 +2935,39 @@
     "cover": "https://images.genius.com/c2b892f8b29b27fb1829ea869dc39c10.1000x1000x1.png",
     "duration": 101,
     "id": "1uf9fsd"
+  },
+  {
+    "title": "КОТЬ КОТЬ",
+    "artist": "SODA LUV (Ft. 163ONMYNECK)",
+    "artist_image": "https://images.genius.com/51c5b25e7c2451d9e82b92a30eb2d317.1000x1000x1.jpg",
+    "artist_url": "https://genius.com/artists/Soda-luv",
+    "album": "КОТЬ! КОТЬ!",
+    "year": "2021",
+    "release": "2021-04-02",
+    "featuring": [
+      "163ONMYNECK"
+    ],
+    "producer": [
+      "Legacy Beatzz",
+      "swaggo",
+      "⁣neet.ro",
+      "Juvy Catcher",
+      "22Cartel"
+    ],
+    "writers": [
+      "Juvy Catcher",
+      "⁣neet.ro",
+      "swaggo",
+      "Legacy Beatzz",
+      "SODA LUV",
+      "163ONMYNECK",
+      "22Cartel"
+    ],
+    "label": "MELON MUSIC",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/q4e6z2fb.mp3",
+    "cover": "https://pomf2.lain.la/f/48eky6tp.jpg",
+    "duration": 138,
+    "id": "iaw4cc"
   }
 ]
