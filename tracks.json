@@ -3019,5 +3019,27 @@
     "cover": "https://pomf2.lain.la/f/n5ehjfts.jpg",
     "duration": 169,
     "id": "1gsav0c"
+  },
+  {
+    "title": "ДЭНЧИК",
+    "artist": "SEEMEE",
+    "artist_image": "https://images.genius.com/46c37e9ffecb69c307fbfcea05d3a993.1000x1000x1.jpg",
+    "artist_url": "https://genius.com/artists/Seemee",
+    "album": "Сингл",
+    "year": "2026",
+    "release": "2026-12-12",
+    "featuring": [],
+    "producer": [
+      "SEEMEE"
+    ],
+    "writers": [
+      "SEEMEE"
+    ],
+    "label": "SAGA MUSIC (RUS), VK Records, MELON MUSIC",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/igbhfdik.mp3",
+    "cover": "https://images.genius.com/4ca963a4fb84c6874a529a4e14aa9f3f.1000x1000x1.jpg",
+    "duration": 126,
+    "id": "yn854"
   }
 ]
