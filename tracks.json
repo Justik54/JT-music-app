@@ -3098,5 +3098,28 @@
     "cover": "https://pomf2.lain.la/f/a5rzu9nt.jpg",
     "duration": 112,
     "id": "1adh3iz"
+  },
+  {
+    "title": "ЮВЕЛИРКА",
+    "artist": "uglystephan",
+    "artist_image": "https://images.genius.com/ec216e3d812815605dcdfc87514be885.1000x1000x1.png",
+    "artist_url": "https://genius.com/artists/Uglystephan",
+    "album": "Goth Angel",
+    "year": "2023",
+    "release": "2023-12-29",
+    "featuring": [],
+    "producer": [
+      "Nest",
+      "Takado"
+    ],
+    "writers": [
+      "uglystephan"
+    ],
+    "label": "Effective Records",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/n6v0585u.mp3",
+    "cover": "https://images.genius.com/a1cec3cc1e3eeba65be6e8d1784cb3aa.1000x1000x1.jpg",
+    "duration": 127,
+    "id": "1yrw1dl"
   }
 ]
