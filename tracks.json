@@ -3149,5 +3149,28 @@
     "cover": "https://images.genius.com/a6f54645126b627426e66b7ceeeb0c42.1000x1000x1.png",
     "duration": 100,
     "id": "hsl7mt"
+  },
+  {
+    "title": "Аспирин",
+    "artist": "Lida",
+    "artist_image": "https://images.genius.com/07bae53552df7302e3d4b8efee357082.1000x1000x1.png",
+    "artist_url": "https://genius.com/artists/Lida",
+    "album": "Жабы атаковали планету Земля",
+    "year": "2018",
+    "release": "2018-11-17",
+    "featuring": [],
+    "producer": [
+      "S3RL"
+    ],
+    "writers": [
+      "Lida",
+      "S3RL"
+    ],
+    "label": "",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/ybkk692d.mp3",
+    "cover": "https://pomf2.lain.la/f/qoc7svtz.jpg",
+    "duration": 167,
+    "id": "cv1u4y"
   }
 ]
