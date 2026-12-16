@@ -3172,5 +3172,35 @@
     "cover": "https://pomf2.lain.la/f/qoc7svtz.jpg",
     "duration": 167,
     "id": "cv1u4y"
+  },
+  {
+    "title": "ЗДРАВСТВУЙТЕ",
+    "artist": "Егор Крид (Ft. OG Buda)",
+    "artist_image": "https://images.genius.com/20ca7e30cbeee62546bcdee319368f4d.800x800x1.jpg",
+    "artist_url": "https://genius.com/artists/Egor-kreed",
+    "album": "PUSSY BOY",
+    "year": "2021",
+    "release": "2021-06-25",
+    "featuring": [
+      "OG Buda"
+    ],
+    "producer": [
+      "Palagin",
+      "Константин Евтухов",
+      "Евгений Шмелёв",
+      "Назар Касеев",
+      "Зина Лесничава"
+    ],
+    "writers": [
+      "Егор Крид",
+      "OG Buda",
+      "Palagin"
+    ],
+    "label": "S&P Records, RNDM CREW, MELON MUSIC",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/btavsz05.mp3",
+    "cover": "https://images.genius.com/e0520e1955da692c5a460095d8d32a36.1000x1000x1.png",
+    "duration": 145,
+    "id": "1vbviw7"
   }
 ]
