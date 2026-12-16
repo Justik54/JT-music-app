@@ -3202,5 +3202,37 @@
     "cover": "https://images.genius.com/e0520e1955da692c5a460095d8d32a36.1000x1000x1.png",
     "duration": 145,
     "id": "1vbviw7"
+  },
+  {
+    "title": "Сайфер",
+    "artist": "OG Buda (Ft. Егор Крид, MAYOT & SODA LUV)",
+    "artist_image": "https://images.genius.com/0f1bb57ff9a75431fe602a8e9af42ebd.1000x1000x1.png",
+    "artist_url": "https://genius.com/artists/Og-buda",
+    "album": "FREERIO",
+    "year": "2021",
+    "release": "2021-04-30",
+    "featuring": [
+      "Егор Крид",
+      "SODA LUV",
+      "MAYOT"
+    ],
+    "producer": [
+      "DiamondStone Beats",
+      "Heronwater Beats"
+    ],
+    "writers": [
+      "OG Buda",
+      "Егор Крид",
+      "SODA LUV",
+      "MAYOT",
+      "DiamondStone Beats",
+      "Heronwater Beats"
+    ],
+    "label": "KOALA MUSIC, MELON MUSIC, RNDM CREW, Warner Music Group",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/zlao78xs.mp3",
+    "cover": "https://pomf2.lain.la/f/861vwt9s.jpg",
+    "duration": 158,
+    "id": "xf1zjk"
   }
 ]
