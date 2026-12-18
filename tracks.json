@@ -3234,5 +3234,29 @@
     "cover": "https://pomf2.lain.la/f/861vwt9s.jpg",
     "duration": 158,
     "id": "xf1zjk"
+  },
+  {
+    "title": "Дожди-пистолеты",
+    "artist": "OG Buda",
+    "artist_image": "https://images.genius.com/0f1bb57ff9a75431fe602a8e9af42ebd.1000x1000x1.png",
+    "artist_url": "https://genius.com/artists/Og-buda",
+    "album": "dogs ˃ people",
+    "year": "2026",
+    "release": "2026-02-07",
+    "featuring": [],
+    "producer": [
+      "KQWNTL",
+      "senpsenp",
+      "bayergartner"
+    ],
+    "writers": [
+      "OG Buda"
+    ],
+    "label": "RNDM CREW, MELON MUSIC",
+    "lyrics": "",
+    "src": "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/b5e56534887f48c69be42338aeaca9c7.mp3",
+    "cover": "https://images.genius.com/e14e367bed4ae6f9d18d70a78917cfb1.1000x1000x1.png",
+    "duration": 127,
+    "id": "c94s6u"
   }
 ]
