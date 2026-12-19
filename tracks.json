@@ -3281,5 +3281,52 @@
     "cover": "https://images.genius.com/f6bac51f809dc1d547837abf2b69f7c4.1000x1000x1.png",
     "duration": 119,
     "id": "177rruo"
+  },
+  {
+    "title": "белый олеандр",
+    "artist": "CMH & HOFMANNITA",
+    "artist_image": "https://images.genius.com/cbd55064bc16da55c2f459dc4ea46f65.630x630x1.jpg",
+    "artist_url": "https://genius.com/artists/Cmh",
+    "album": "ЯAPTURE",
+    "year": "2026",
+    "release": "2026-12-18",
+    "featuring": [],
+    "producer": [
+      "greyrock"
+    ],
+    "writers": [
+      "CMH",
+      "HOFMANNITA",
+      "greyrock"
+    ],
+    "label": "KOALA MUSIC",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/9300wg8z.mp3",
+    "cover": "https://images.genius.com/f6bac51f809dc1d547837abf2b69f7c4.1000x1000x1.png",
+    "duration": 115,
+    "id": "qpg28w"
+  },
+  {
+    "title": "цикады",
+    "artist": "CMH",
+    "artist_image": "https://images.genius.com/cbd55064bc16da55c2f459dc4ea46f65.630x630x1.jpg",
+    "artist_url": "https://genius.com/artists/Cmh",
+    "album": "ЯAPTURE",
+    "year": "2026",
+    "release": "2026-12-18",
+    "featuring": [],
+    "producer": [
+      "spbwaves"
+    ],
+    "writers": [
+      "CMH",
+      "spbwaves"
+    ],
+    "label": "KOALA MUSIC",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/qpq9qqfc.mp3",
+    "cover": "https://images.genius.com/f6bac51f809dc1d547837abf2b69f7c4.1000x1000x1.png",
+    "duration": 120,
+    "id": "1ee0ml4"
   }
 ]
