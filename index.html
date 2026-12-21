@@ -7,7 +7,7 @@
 <title>JT · без мата</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@500;600&display=swap" rel="stylesheet">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   :root {
@@ -34,6 +34,9 @@
     --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
     --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    /* шрифт караоке-текста (canvas-рендер, как в Liner) */
+    --font-montserrat-family: "Montserrat";
   }
 
   * {
@@ -3571,6 +3574,71 @@
     color: rgba(255, 255, 255, 0.75);
   }
 
+  /* ── Караоке-рендер текста (canvas, порт lyrics/canvas из Liner) ── */
+  .lyrics-sheet.karaoke {
+    height: 82vh;
+    overflow: hidden;
+  }
+  .lyrics-content.karaoke {
+    position: relative;
+    display: block;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    gap: 0;
+    scroll-behavior: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+    touch-action: none;
+    cursor: default;
+  }
+  .karaoke-stage {
+    position: absolute;
+    top: 0;
+    left: 0;
+    will-change: transform;
+  }
+  .karaoke-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .karaoke-live {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    pointer-events: none;
+  }
+  .karaoke-fog {
+    position: absolute;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+    opacity: 1;
+    transition: opacity 450ms cubic-bezier(0.22, 1, 0.36, 1);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
+  .karaoke-fog.off {
+    opacity: 0;
+  }
+  .karaoke-fog-top {
+    top: 0;
+    height: 18%;
+    -webkit-mask-image: linear-gradient(to bottom, black, transparent);
+    mask-image: linear-gradient(to bottom, black, transparent);
+  }
+  .karaoke-fog-bottom {
+    bottom: 0;
+    height: 26%;
+    -webkit-mask-image: linear-gradient(to top, black, transparent);
+    mask-image: linear-gradient(to top, black, transparent);
+  }
+
   /* 7-полосный эквалайзер */
   .eq-sheet {
     max-height: 82vh;
@@ -6987,6 +7055,7 @@ function resyncQueue() {
 
 function loadTrack(index, immediate = false) {
   currentIndex = index;
+  if (typeof onLyricsTrackChange === 'function') onLyricsTrackChange();
   playCounted = false;
   lastAudioTime = 0;
   const t = tracks[index];
@@ -8140,15 +8209,2080 @@ function parseLyrics(rawText) {
   return { lines, hasTimestamps };
 }
 
+/* ──────────────────────────────────────────────────────────
+   Караоке-движок — точный порт lyrics/canvas из tryliner/desktop:
+   easing, tokens, buildLines, fonts, textMeasure, wrapRuns,
+   layoutBlock, layoutLines, drawWord, drawLine, instrumental,
+   timing, exitClock, lineBitmaps, sceneLines, liveLayer,
+   drawScene, scrollPlan, scrollFollow, scrollMotion, edgeFog,
+   frameLoop, lyricsScene, lyricsCanvasRenderer, mediaClock.
+   ────────────────────────────────────────────────────────── */
+const LyricsKaraoke = (() => {
+  /* ══════════ easing ══════════ */
+  const clamp01 = (value) => (value < 0 ? 0 : value > 1 ? 1 : value);
+
+  function cubicBezier(x1, y1, x2, y2) {
+    const ax = 3 * x1 - 3 * x2 + 1;
+    const bx = 3 * x2 - 6 * x1;
+    const cx = 3 * x1;
+    const ay = 3 * y1 - 3 * y2 + 1;
+    const by = 3 * y2 - 6 * y1;
+    const cy = 3 * y1;
+    const sampleX = (t) => ((ax * t + bx) * t + cx) * t;
+    const sampleY = (t) => ((ay * t + by) * t + cy) * t;
+    const slopeX = (t) => (3 * ax * t + 2 * bx) * t + cx;
+
+    const solve = (x) => {
+      let t = x;
+      for (let i = 0; i < 6; i++) {
+        const error = sampleX(t) - x;
+        const slope = slopeX(t);
+        if (Math.abs(error) < 1e-5 || Math.abs(slope) < 1e-6) break;
+        t -= error / slope;
+      }
+      if (t >= 0 && t <= 1 && Math.abs(sampleX(t) - x) < 1e-4) return t;
+      let low = 0;
+      let high = 1;
+      t = x;
+      for (let i = 0; i < 20; i++) {
+        if (sampleX(t) < x) low = t;
+        else high = t;
+        t = (low + high) / 2;
+      }
+      return t;
+    };
+
+    return (progress) => {
+      const x = clamp01(progress);
+      if (x === 0 || x === 1) return x;
+      return sampleY(solve(x));
+    };
+  }
+
+  const scrollEasing = cubicBezier(0.86, 0, 0.2, 1);
+  const fogEasing = cubicBezier(0.22, 1, 0.36, 1);
+  const cssEase = cubicBezier(0.25, 0.1, 0.25, 1);
+
+  /* ══════════ tokens ══════════ */
+  const LINE_SYNCED_DELAY_MS = 50;
+  const SPACE_RE = /^\s+$/u;
+
+  function splitPart(part) {
+    const chunks = part.words.match(/\s+|\S+/gu) || [];
+    const letters = chunks
+      .filter((chunk) => !SPACE_RE.test(chunk))
+      .reduce((total, chunk) => total + chunk.length, 0);
+    let cursor = 0;
+    const background = part.isBackground === true;
+    const at = (offset) => part.startTimeMs + Math.round((part.durationMs * offset) / letters);
+    const out = [];
+
+    for (const chunk of chunks) {
+      if (SPACE_RE.test(chunk)) {
+        out.push({ text: chunk, startMs: 0, durationMs: 0, background, space: true });
+        continue;
+      }
+      // «####,» → плашка цензуры + знак препинания отдельным токеном
+      const pieces = [];
+      const glued = /^([#*]{2,})([^\s#*].*)$/.exec(chunk);
+      if (glued) pieces.push(glued[1], glued[2]);
+      else pieces.push(chunk);
+
+      for (const piece of pieces) {
+        const startMs = at(cursor);
+        cursor += piece.length;
+        const token = {
+          text: piece,
+          startMs,
+          durationMs: at(cursor) - startMs,
+          background,
+          space: false,
+        };
+        if (/^[#*]{2,}$/.test(piece)) {
+          token.censor = true;
+          token.hard = piece.indexOf('*') !== -1;
+          token.censorCount = 1;
+        }
+        out.push(token);
+      }
+    }
+    return out;
+  }
+
+  function lineSyncedParts(text, startMs) {
+    let wordIndex = 0;
+    return (text.match(/\s+|\S+/gu) || []).map((chunk) => {
+      const part = {
+        startTimeMs: startMs + wordIndex * LINE_SYNCED_DELAY_MS,
+        words: chunk,
+        durationMs: 0,
+      };
+      if (!SPACE_RE.test(chunk)) wordIndex += 1;
+      return part;
+    });
+  }
+
+  // Подряд идущие цензурные слова (#### ####) — одна сплошная плашка, как в DOM-версии
+  function mergeCensorTokens(tokens) {
+    const out = [];
+    let i = 0;
+    while (i < tokens.length) {
+      const token = tokens[i];
+      if (token.censor && !token.background) {
+        let count = token.censorCount || 1;
+        let hard = Boolean(token.hard);
+        let last = token;
+        let j = i + 1;
+        while (j < tokens.length) {
+          if (tokens[j].space) {
+            let k = j;
+            while (k < tokens.length && tokens[k].space) k++;
+            if (k < tokens.length && tokens[k].censor && !tokens[k].background) {
+              j = k;
+              continue;
+            }
+            break;
+          }
+          if (tokens[j].censor && !tokens[j].background) {
+            count += tokens[j].censorCount || 1;
+            hard = hard || Boolean(tokens[j].hard);
+            last = tokens[j];
+            j++;
+            continue;
+          }
+          break;
+        }
+        const startMs = token.startMs;
+        const endMs = Math.max(startMs, last.startMs + last.durationMs);
+        out.push({
+          text: '',
+          startMs,
+          durationMs: endMs > startMs ? endMs - startMs : 0,
+          background: false,
+          space: false,
+          censor: true,
+          hard,
+          censorCount: count,
+        });
+        i = j;
+        continue;
+      }
+      out.push(token);
+      i++;
+    }
+    return out;
+  }
+
+  function tokenize(parts) {
+    return mergeCensorTokens(parts.flatMap(splitPart));
+  }
+
+  function groupTokens(tokens) {
+    const items = [];
+    let current = null;
+    for (const token of tokens) {
+      if (token.space) {
+        current = null;
+        items.push(token);
+        continue;
+      }
+      if (!current || current.background !== token.background) {
+        current = { background: token.background, tokens: [] };
+        items.push(current);
+      }
+      current.tokens.push(token);
+    }
+    return items;
+  }
+
+  function isGroup(item) {
+    return 'tokens' in item;
+  }
+
+  /* ══════════ buildLines ══════════ */
+  const RICHSYNC_SHIFT_MS = 150;
+  const LINE_SYNC_SHIFT_MS = 115;
+  const RTL_RE = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}\p{Script=Mandaic}\p{Script=Hanifi_Rohingya}\p{Script=Samaritan}\p{Script=Yezidi}\p{Script=Mende_Kikakui}\p{Script=Old_Hungarian}]/u;
+  const LTR_RE = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+  function alignFor(agent) {
+    if (agent === 'v2' || agent === 'v3') return 'end';
+    if (agent === 'v1000') return 'center';
+    return 'start';
+  }
+
+  function isRtl(text) {
+    for (const char of text) {
+      if (RTL_RE.test(char)) return true;
+      if (LTR_RE.test(char)) return false;
+    }
+    return false;
+  }
+
+  function hasTimedParts(lyrics) {
+    return lyrics.some(
+      (line) => !line.isInstrumental && line.parts && line.parts.some((part) => part.durationMs !== 0),
+    );
+  }
+
+  function subtitleOf(line) {
+    const text = (line.translation && line.translation.text) || line.romanization || null;
+    return text && text.trim() ? text.trim() : null;
+  }
+
+  function hasTiming(lyrics) {
+    return lyrics.some((line) => line.startTimeMs !== 0 || line.durationMs !== 0);
+  }
+
+  function buildLines(lyrics) {
+    const lines = lyrics.map((line, index) => {
+      const words = line.words || '';
+      const parts = line.parts && line.parts.length > 0 ? line.parts : lineSyncedParts(words, line.startTimeMs);
+      return {
+        startMs: line.startTimeMs,
+        durationMs: line.durationMs,
+        endMs: line.startTimeMs + line.durationMs,
+        nextStartMs: lyrics[index + 1] ? lyrics[index + 1].startTimeMs : Number.POSITIVE_INFINITY,
+        align: alignFor(line.agent),
+        rtl: isRtl(words),
+        instrumental: Boolean(line.isInstrumental),
+        tokens: line.isInstrumental ? [] : tokenize(parts),
+        subtitle: subtitleOf(line),
+      };
+    });
+    return {
+      lines,
+      shiftMs: hasTimedParts(lyrics) ? RICHSYNC_SHIFT_MS : LINE_SYNC_SHIFT_MS,
+      timed: hasTiming(lyrics),
+    };
+  }
+
+  /* ══════════ источник: LRC приложения → модель Liner ══════════ */
+  const INLINE_TS_RE = /<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>/g;
+
+  // Enhanced LRC: «[00:12.34]<00:12.34>Сло<00:12.60>во» → пословные тайминги
+  function parseEnhancedText(raw, lineStartMs, nextStartMs) {
+    INLINE_TS_RE.lastIndex = 0;
+    const marks = [];
+    let m;
+    while ((m = INLINE_TS_RE.exec(raw))) {
+      const sec = parseInt(m[2], 10);
+      const frac = m[3] ? parseInt(m[3].padEnd(3, '0').slice(0, 3), 10) / 1000 : 0;
+      const t = Math.round((parseInt(m[1], 10) * 60 + sec + frac) * 1000);
+      marks.push({ t, start: m.index, end: INLINE_TS_RE.lastIndex });
+    }
+    if (!marks.length) return null;
+
+    const lead = raw.slice(0, marks[0].start);
+    const pieces = [];
+    let text = '';
+    for (let i = 0; i < marks.length; i++) {
+      const segEnd = i + 1 < marks.length ? marks[i + 1].start : raw.length;
+      let seg = raw.slice(marks[i].end, segEnd);
+      if (i === 0) seg = lead + seg;
+      if (!seg) continue;
+      pieces.push({ text: seg, startMs: marks[i].t });
+      text += seg;
+    }
+    if (!pieces.length) return null;
+
+    const parts = pieces.map((piece, i) => {
+      const nextT = i + 1 < pieces.length
+        ? pieces[i + 1].startMs
+        : (Number.isFinite(nextStartMs) ? nextStartMs : 0);
+      return {
+        startTimeMs: piece.startMs,
+        durationMs: Math.max(0, nextT - piece.startMs),
+        words: piece.text,
+      };
+    });
+    return { text, parts };
+  }
+
+  function buildSourceLines(parsed) {
+    const timed = parsed.lines.filter((line) => line.synced && !line.isBreak && line.time >= 0);
+    return timed.map((line, i) => {
+      const next = timed[i + 1];
+      const startMs = Math.round(line.time * 1000);
+      const nextStart = next ? Math.round(next.time * 1000) : Number.POSITIVE_INFINITY;
+      const durationMs = next ? Math.max(0, nextStart - startMs) : 0;
+      const rawText = (line.text || '').trim();
+      const instrumental = rawText === '' || rawText === '♪' || /^\[(instrumental|music|музыка|проигрыш)\]$/i.test(rawText);
+      const enhanced = !instrumental ? parseEnhancedText(rawText, startMs, nextStart) : null;
+      return {
+        startTimeMs: startMs,
+        durationMs,
+        words: enhanced ? enhanced.text : rawText,
+        parts: enhanced ? enhanced.parts : undefined,
+        isInstrumental: instrumental,
+        agent: undefined,
+        translation: undefined,
+        romanization: undefined,
+      };
+    });
+  }
+
+  /* ══════════ fonts / typography ══════════ */
+  const LYRICS_TYPOGRAPHY = {
+    family: 'Montserrat, system-ui, sans-serif',
+    size: 32,
+    weight: 600,
+    lineHeight: 44.8,
+    paddingY: 20,
+    paddingX: 8,
+  };
+  const BACKGROUND_SCALE = 0.75;
+  const SUBTITLE_SCALE = 0.8;
+  const SUBTITLE_GAP = 8;
+
+  function mainFont(type) {
+    return `${type.weight} ${type.size}px ${type.family}`;
+  }
+  function backgroundFont(type) {
+    return `500 ${type.size * BACKGROUND_SCALE}px ${type.family}`;
+  }
+  function subtitleFont(type) {
+    return `${type.weight} ${type.size * SUBTITLE_SCALE}px ${type.family}`;
+  }
+  function resolveFamily(host) {
+    try {
+      const family = getComputedStyle(host).getPropertyValue('--font-montserrat-family').trim();
+      return family ? `${family}, system-ui, sans-serif` : LYRICS_TYPOGRAPHY.family;
+    } catch (e) {
+      return LYRICS_TYPOGRAPHY.family;
+    }
+  }
+  async function loadLyricsFonts(type, text) {
+    if (typeof document === 'undefined' || !document.fonts) return;
+    await Promise.allSettled([
+      document.fonts.load(mainFont(type), text),
+      document.fonts.load(backgroundFont(type), text),
+      document.fonts.load(subtitleFont(type), text),
+    ]);
+  }
+
+  /* ══════════ textMeasure ══════════ */
+  function createTextMeasure(ctx) {
+    const widths = new Map();
+    const metrics = new Map();
+    const metricsFor = (font) => {
+      const cached = metrics.get(font);
+      if (cached) return cached;
+      ctx.font = font;
+      const next = ctx.measureText('Hg');
+      metrics.set(font, next);
+      return next;
+    };
+    return {
+      width(font, text) {
+        const key = font + '\u0000' + text;
+        const cached = widths.get(key);
+        if (cached !== undefined) return cached;
+        ctx.font = font;
+        const value = ctx.measureText(text).width;
+        widths.set(key, value);
+        return value;
+      },
+      ascent: (font) => metricsFor(font).fontBoundingBoxAscent,
+      descent: (font) => metricsFor(font).fontBoundingBoxDescent,
+    };
+  }
+
+  /* ══════════ wrapRuns ══════════ */
+  function chunkRuns(runs) {
+    const chunks = [];
+    let current = [];
+    runs.forEach((run, index) => {
+      current.push(index);
+      if (run.breakAfter) {
+        chunks.push(current);
+        current = [];
+      }
+    });
+    if (current.length > 0) chunks.push(current);
+    return chunks;
+  }
+
+  function chunkInk(runs, chunk) {
+    let width = 0;
+    chunk.forEach((index, position) => {
+      width += position === chunk.length - 1 ? runs[index].inkWidth : runs[index].width;
+    });
+    return width;
+  }
+
+  function wrapRuns(runs, maxWidth) {
+    const placed = [];
+    let row = 0;
+    let x = 0;
+    for (const chunk of chunkRuns(runs)) {
+      if (x > 0 && x + chunkInk(runs, chunk) > maxWidth) {
+        row += 1;
+        x = 0;
+      }
+      for (const index of chunk) {
+        if (x > 0 && x + runs[index].inkWidth > maxWidth) {
+          row += 1;
+          x = 0;
+        }
+        placed.push({ index, row, x });
+        x += runs[index].width;
+      }
+    }
+    return placed;
+  }
+
+  function rowExtents(runs, placed) {
+    const extents = [];
+    for (const item of placed) {
+      const end = item.x + runs[item.index].inkWidth;
+      extents[item.row] = Math.max(extents[item.row] || 0, end);
+    }
+    return extents;
+  }
+
+  function alignOffset(align, rowWidth, maxWidth) {
+    if (align === 'start') return 0;
+    if (rowWidth > maxWidth) return (maxWidth - rowWidth) / 2;
+    if (align === 'end') return maxWidth - rowWidth;
+    return (maxWidth - rowWidth) / 2;
+  }
+
+  /* ══════════ layoutBlock ══════════ */
+  function tokenWidth(token, font, fontSize, measure) {
+    if (token.censor) {
+      const em = (token.censorCount || 1) * (token.hard ? 2.9 : 2.6);
+      return em * fontSize + 4;
+    }
+    return measure.width(font, token.text);
+  }
+
+  function blockRuns(tokens, font, fontSize, measure) {
+    const runs = [];
+    let pendingSpace = '';
+    for (const item of groupTokens(tokens)) {
+      if (!isGroup(item)) {
+        pendingSpace += item.text;
+        continue;
+      }
+      if (runs.length > 0 && pendingSpace) {
+        runs.push({ width: measure.width(font, ' '), inkWidth: 0, breakAfter: true, tokens: [] });
+      }
+      pendingSpace = '';
+      let width = 0;
+      for (const token of item.tokens) width += tokenWidth(token, font, fontSize, measure);
+      runs.push({ width, inkWidth: width, breakAfter: false, tokens: item.tokens });
+    }
+    return runs;
+  }
+
+  function layoutBlock(line, tokens, font, fontSize, measure, frame, baselineAt) {
+    const runs = blockRuns(tokens, font, fontSize, measure);
+    const placed = wrapRuns(runs, frame.width);
+    const extents = rowExtents(runs, placed);
+    const align = line.rtl && line.align === 'start' ? 'end' : line.align;
+    const result = [];
+    for (const item of placed) {
+      const run = runs[item.index];
+      const rowWidth = extents[item.row] || 0;
+      const shift = frame.left + alignOffset(align, rowWidth, frame.width);
+      let cursor = item.x;
+      for (const token of run.tokens) {
+        const width = tokenWidth(token, font, fontSize, measure);
+        const logical = line.rtl ? rowWidth - cursor - width : cursor;
+        const out = { token, x: shift + logical, baseline: baselineAt(item.row), width };
+        if (token.censor) {
+          const h = 0.85 * fontSize;
+          out.bar = { h, top: -0.79 * fontSize, r: Math.min(4, h / 2) };
+        }
+        result.push(out);
+        cursor += width;
+      }
+    }
+    return { tokens: result, rows: extents.length };
+  }
+
+  /* ══════════ layoutLines ══════════ */
+  function layoutSubtitle(line, measure, type, frame, top) {
+    if (!line.subtitle) return { items: [], rows: 0 };
+    const font = subtitleFont(type);
+    const chunks = line.subtitle.match(/\S+\s*/g) || [];
+    const runs = chunks.map((chunk) => ({
+      width: measure.width(font, chunk),
+      inkWidth: measure.width(font, chunk.trimEnd()),
+      breakAfter: true,
+    }));
+    const placed = wrapRuns(runs, frame.width);
+    const extents = rowExtents(runs, placed);
+    const align = line.rtl && line.align === 'start' ? 'end' : line.align;
+    const rowHeight = type.size * SUBTITLE_SCALE * 1.3;
+    const items = placed.map((item) => {
+      const ink = runs[item.index].inkWidth;
+      const rowWidth = extents[item.row];
+      const logical = line.rtl ? rowWidth - item.x - ink : item.x;
+      return {
+        text: chunks[item.index].trimEnd(),
+        x: frame.left + alignOffset(align, rowWidth, frame.width) + logical,
+        baseline: top + item.row * rowHeight + rowHeight * 0.78,
+      };
+    });
+    return { items, rows: extents.length };
+  }
+
+  function layoutSung(line, measure, type, frame, top) {
+    const font = mainFont(type);
+    const ascent = Math.round(measure.ascent(font));
+    const descent = Math.round(measure.descent(font));
+    const baselineInRow = Math.floor((type.lineHeight - ascent - descent) / 2) + ascent;
+    const rowBaseline = (row) => type.paddingY + row * type.lineHeight + baselineInRow;
+    const main = layoutBlock(
+      line,
+      line.tokens.filter((token) => token.space || !token.background),
+      font,
+      type.size,
+      measure,
+      frame,
+      rowBaseline,
+    );
+    const background = layoutBlock(
+      line,
+      line.tokens.filter((token) => token.space || token.background),
+      backgroundFont(type),
+      type.size * BACKGROUND_SCALE,
+      measure,
+      frame,
+      (row) => rowBaseline(main.rows + row),
+    );
+    const rows = main.rows + background.rows;
+    const textBottom = type.paddingY + rows * type.lineHeight;
+    const subtitle = layoutSubtitle(line, measure, type, frame, textBottom + SUBTITLE_GAP);
+    const subtitleHeight = subtitle.rows > 0
+      ? SUBTITLE_GAP + subtitle.rows * type.size * SUBTITLE_SCALE * 1.3
+      : 0;
+    return {
+      line,
+      top,
+      height: textBottom + subtitleHeight + type.paddingY,
+      tokens: [...main.tokens, ...background.tokens],
+      subtitle: subtitle.items,
+    };
+  }
+
+  function layoutLines(lines, measure, type, frame) {
+    let top = frame.top;
+    return lines.map((line) => {
+      const layout = line.instrumental
+        ? { line, top, height: type.paddingY * 2 + type.size, tokens: [], subtitle: [] }
+        : layoutSung(line, measure, type, frame, top);
+      top += layout.height;
+      return layout;
+    });
+  }
+
+  /* ══════════ drawWord ══════════ */
+  const SCRATCH_PAD_X = 16;
+  const SCRATCH_PAD_TOP = 48;
+  const SCRATCH_PAD_BOTTOM = 24;
+
+  let scratchCanvas = null;
+  let scratchCtx = null;
+
+  function acquireScratch(pixelWidth, pixelHeight) {
+    if (typeof document === 'undefined') return null;
+    if (!scratchCanvas) {
+      scratchCanvas = document.createElement('canvas');
+      scratchCtx = scratchCanvas.getContext('2d');
+    }
+    if (!scratchCtx) return null;
+    if (scratchCanvas.width < pixelWidth) scratchCanvas.width = pixelWidth;
+    if (scratchCanvas.height < pixelHeight) scratchCanvas.height = pixelHeight;
+    return scratchCtx;
+  }
+
+  function white(alpha) {
+    return `rgba(255, 255, 255, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+  }
+
+  // Мягкий фронт: слева сплошной цвет, справа прозрачный, между ними ~10% ширины + 1px
+  function sweepGradient(ctx, x, y, tokenWidth, rtl, highlight, rgb) {
+    const width = Math.max(1, tokenWidth);
+    const start = rtl ? x + width : x;
+    const end = rtl ? x : x + width;
+    const gradient = ctx.createLinearGradient(start, y, end, y);
+    const solid = highlight.solid;
+    const clear = highlight.clear + 1 / width;
+    const colorAt = (offset) => {
+      const alpha = highlight.opacity * Math.max(0, Math.min(1, (clear - offset) / Math.max(1e-6, clear - solid)));
+      return `rgba(${rgb}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+    };
+    gradient.addColorStop(0, colorAt(0));
+    if (solid > 0 && solid < 1) gradient.addColorStop(solid, colorAt(solid));
+    if (clear > 0 && clear < 1) gradient.addColorStop(clear, `rgba(${rgb}, 0)`);
+    gradient.addColorStop(1, colorAt(1));
+    return gradient;
+  }
+
+  function highlightStyle(ctx, x, y, tokenWidth, rtl, highlight) {
+    if (highlight.solid >= 1) return white(highlight.opacity);
+    return sweepGradient(ctx, x, y, tokenWidth, rtl, highlight, '255, 255, 255');
+  }
+
+  /**
+   * Градиентную подсветку с тенью рисуем сначала на скрытом canvas, потом
+   * переносим с shadowBlur: иначе Skia/Chromium режет тень по краю градиента.
+   */
+  function drawGradientGlow(paint, placed, highlight, y, blur) {
+    const ctx = paint.ctx;
+    const dpr = paint.dpr;
+    const rtl = paint.rtl;
+    const dx = Math.floor((placed.x - SCRATCH_PAD_X) * dpr) / dpr;
+    const dy = Math.round((y - SCRATCH_PAD_TOP) * dpr) / dpr;
+    const localX = placed.x - dx;
+    const localY = y - dy;
+    const cssWidth = localX + Math.max(1, placed.width) + SCRATCH_PAD_X;
+    const cssHeight = localY + SCRATCH_PAD_BOTTOM;
+    const pixelWidth = Math.max(1, Math.ceil(cssWidth * dpr));
+    const pixelHeight = Math.max(1, Math.ceil(cssHeight * dpr));
+    const sctx = acquireScratch(pixelWidth, pixelHeight);
+    if (!sctx || !scratchCanvas) return false;
+
+    sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sctx.clearRect(0, 0, pixelWidth / dpr, pixelHeight / dpr);
+    sctx.font = ctx.font;
+    sctx.direction = ctx.direction;
+    sctx.textAlign = 'left';
+    sctx.textBaseline = 'alphabetic';
+    sctx.fillStyle = highlightStyle(sctx, localX, localY, placed.width, rtl, highlight);
+    sctx.fillText(placed.token.text, localX, localY);
+
+    ctx.save();
+    ctx.shadowColor = white(1);
+    ctx.shadowBlur = blur;
+    ctx.drawImage(
+      scratchCanvas,
+      0,
+      0,
+      pixelWidth,
+      pixelHeight,
+      dx,
+      dy,
+      pixelWidth / dpr,
+      pixelHeight / dpr,
+    );
+    ctx.restore();
+    return true;
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  // Цензурная плашка (#### / ****) — тот же свип, что у слов, но по скруглённому прямоугольнику
+  function drawCensorBar(paint, placed, highlight) {
+    const ctx = paint.ctx;
+    const dpr = paint.dpr;
+    const bar = placed.bar;
+    if (!bar) return;
+    const x = placed.x + 2;
+    const w = Math.max(1, placed.width - 4);
+    const h = bar.h;
+    const y = Math.round((paint.top + placed.baseline + bar.top) * dpr) / dpr;
+    const hard = placed.token.hard;
+    const rgb = hard ? '132, 76, 83' : '92, 100, 115';
+    const hi = hard ? '236, 170, 178' : '196, 208, 226';
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, bar.r);
+    ctx.fillStyle = `rgba(${rgb}, 0.92)`;
+    ctx.fill();
+    if (highlight && highlight.opacity > 0 && highlight.clear > 0) {
+      ctx.clip();
+      ctx.fillStyle = sweepGradient(ctx, x, y + h / 2, w, paint.rtl, highlight, hi);
+      ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    }
+    ctx.restore();
+  }
+
+  function drawToken(paint, placed, highlight) {
+    const ctx = paint.ctx;
+    const y = Math.round((paint.top + placed.baseline) * paint.dpr) / paint.dpr;
+    if (placed.token.censor) {
+      drawCensorBar(paint, placed, highlight);
+      return;
+    }
+    const text = placed.token.text;
+    ctx.fillStyle = white(paint.base);
+    ctx.fillText(text, placed.x, y);
+    if (!highlight || highlight.opacity <= 0) return;
+    if (highlight.clear <= 0) return;
+    if (highlight.glowRem > 0) {
+      const blur = highlight.glowRem * paint.remPx * paint.dpr;
+      if (highlight.solid < 1 && drawGradientGlow(paint, placed, highlight, y, blur)) return;
+      ctx.save();
+      ctx.fillStyle = highlightStyle(ctx, placed.x, y, placed.width, paint.rtl, highlight);
+      ctx.shadowColor = white(1);
+      ctx.shadowBlur = blur;
+      ctx.fillText(text, placed.x, y);
+      ctx.restore();
+      return;
+    }
+    ctx.fillStyle = highlightStyle(ctx, placed.x, y, placed.width, paint.rtl, highlight);
+    ctx.fillText(text, placed.x, y);
+  }
+
+  /* ══════════ drawLine ══════════ */
+  const INACTIVE_ALPHA = 0.3;
+  const BACKGROUND_ALPHA = INACTIVE_ALPHA * 0.78;
+  const SUBTITLE_ALPHA = 0.6;
+  const REM_PX = 16;
+
+  function drawLine(ctx, layout, top, timeMs, type, dpr, now, timed) {
+    const line = layout.line;
+    ctx.direction = line.rtl ? 'rtl' : 'ltr';
+    let current = '';
+    for (const placed of layout.tokens) {
+      const background = placed.token.background;
+      const font = background ? backgroundFont(type) : mainFont(type);
+      if (font !== current) {
+        current = font;
+        ctx.font = font;
+      }
+      drawToken(
+        {
+          ctx,
+          top,
+          rtl: line.rtl,
+          base: background ? BACKGROUND_ALPHA : INACTIVE_ALPHA,
+          remPx: REM_PX,
+          dpr,
+        },
+        placed,
+        timed ? tokenHighlight(placed.token, line, timeMs, now) : null,
+      );
+    }
+    if (layout.subtitle.length === 0) return;
+    ctx.font = subtitleFont(type);
+    ctx.fillStyle = white(SUBTITLE_ALPHA);
+    for (const text of layout.subtitle) {
+      ctx.fillText(text.text, text.x, Math.round((top + text.baseline) * dpr) / dpr);
+    }
+  }
+
+  /* ══════════ instrumentalNote / timing / drawInstrumental ══════════ */
+  const NOTE_PATH = 'M10 21q-1.65 0-2.825-1.175T6 17t1.175-2.825T10 13q.575 0 1.063.138t.937.412V4q0-.425.288-.712T13 3h4q.425 0 .713.288T18 4v2q0 .425-.288.713T17 7h-3v10q0 1.65-1.175 2.825T10 21';
+  const NOTE_VIEWBOX = 24;
+  const WAVE_FLOOR = 4;
+  const WAVE_MID = 3;
+  const OSCILLATION_MS = 1250;
+  const WAVE_POINTS = [
+    [1, 5, -1],
+    [10, 14, 1],
+    [18, 22, -1],
+    [26, 30, 1],
+  ];
+  const waveFlattenEasing = cubicBezier(0.42, 0, 1, 1);
+  const oscillationEasing = cubicBezier(0.42, 0, 0.58, 1);
+  let notePath = null;
+
+  function note() {
+    if (!notePath) notePath = new Path2D(NOTE_PATH);
+    return notePath;
+  }
+
+  function amplitude(phaseMs) {
+    const cycle = (((phaseMs % OSCILLATION_MS) + OSCILLATION_MS) % OSCILLATION_MS) / OSCILLATION_MS;
+    const eased = oscillationEasing(cycle);
+    const towardLow = eased < 0.5 ? eased * 2 : 2 - eased * 2;
+    return 1 - 2 * towardLow;
+  }
+
+  function waveClip(state) {
+    const shift = state.shift * NOTE_VIEWBOX;
+    const wave = amplitude(state.phaseMs);
+    const y = (value) => WAVE_FLOOR + (value - WAVE_FLOOR) * state.height + shift;
+    const path = new Path2D();
+    path.moveTo(-4, y(WAVE_MID));
+    for (const [control, end, direction] of WAVE_POINTS) {
+      path.quadraticCurveTo(control, y(WAVE_MID + direction * wave), end, y(WAVE_MID));
+    }
+    path.lineTo(30, 30 + shift);
+    path.lineTo(-4, 30 + shift);
+    path.closePath();
+    path.rect(-4, 3.9 + shift, 34, 30);
+    return path;
+  }
+
+  const FILL_FADE_MS = 150;
+  const FILL_FROM = 0.78;
+  const FILL_TO = -0.04;
+  const REST_SHIFT = 0;
+  const WAVE_FROM = 1.2;
+  const WAVE_TO = 0.0001;
+
+  function instrumentalState(line, timeMs, waveEasing, now) {
+    const elapsed = timeMs - line.startMs;
+    const durationMs = Math.max(line.durationMs, 1);
+    if (timeMs >= lineExitMs(line)) {
+      const opacity = exitFade(line, timeMs, now);
+      if (opacity <= 0) return null;
+      return { opacity, shift: REST_SHIFT, height: WAVE_FROM, phaseMs: 0 };
+    }
+    if (!isLineSelected(line, timeMs)) return null;
+    const progress = clamp01(elapsed / durationMs);
+    return {
+      opacity: elapsed < 0 ? 1 : cssEase(clamp01(elapsed / FILL_FADE_MS)),
+      shift: FILL_FROM + (FILL_TO - FILL_FROM) * progress,
+      height: WAVE_FROM + (WAVE_TO - WAVE_FROM) * waveEasing(progress),
+      phaseMs: elapsed,
+    };
+  }
+
+  const GLOW_SIGMA = 5;
+  const GLOW_ALPHA = 0.6;
+  const GLOW_PAD = 3;
+  let instScratch = null;
+
+  function instScratchCanvas(size) {
+    if (!instScratch) instScratch = document.createElement('canvas');
+    if (instScratch.width !== size || instScratch.height !== size) {
+      instScratch.width = size;
+      instScratch.height = size;
+    }
+    const ctx = instScratch.getContext('2d');
+    if (ctx) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, size, size);
+    }
+    return ctx;
+  }
+
+  function noteLeft(layout, size, frame) {
+    const box = (size * 4) / 3;
+    const inset = (box - size) / 2;
+    if (layout.line.align === 'end') {
+      return frame.left + frame.width + size / 3 - box + inset;
+    }
+    if (layout.line.align === 'center') {
+      return frame.left + (frame.width - box) / 2 + inset;
+    }
+    return frame.left - size / 3 + inset;
+  }
+
+  function drawInstrumental(ctx, layout, top, timeMs, type, frame, dpr, now) {
+    const size = type.size;
+    const scale = size / NOTE_VIEWBOX;
+    const left = noteLeft(layout, size, frame);
+    const noteTop = top + type.paddingY;
+    ctx.save();
+    ctx.translate(left, noteTop);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = white(INACTIVE_ALPHA);
+    ctx.fill(note());
+    ctx.restore();
+
+    const state = instrumentalState(layout.line, timeMs, waveFlattenEasing, now);
+    if (!state) return;
+    const pad = GLOW_PAD * GLOW_SIGMA * scale;
+    const pixels = Math.ceil((size + pad * 2) * dpr);
+    const fill = instScratchCanvas(pixels);
+    if (!fill || !instScratch) return;
+    fill.save();
+    fill.scale(dpr, dpr);
+    fill.translate(pad, pad);
+    fill.scale(scale, scale);
+    fill.clip(waveClip(state));
+    fill.fillStyle = white(1);
+    fill.fill(note());
+    fill.restore();
+
+    ctx.save();
+    ctx.globalAlpha = state.opacity;
+    ctx.shadowColor = white(GLOW_ALPHA);
+    ctx.shadowBlur = GLOW_SIGMA * scale * 2 * dpr;
+    ctx.drawImage(
+      instScratch,
+      left - pad,
+      noteTop - pad,
+      size + pad * 2,
+      size + pad * 2,
+    );
+    ctx.restore();
+  }
+
+  /* ══════════ exitClock ══════════ */
+  const FADE_OUT_MS = 500;
+  const LINE_END_PAD_MS = 50;
+  const REWIND_MS = 200;
+  const seenAt = new WeakMap();
+
+  function lineExitMs(line) {
+    return Math.max(line.nextStartMs, line.endMs + LINE_END_PAD_MS);
+  }
+
+  function exitElapsedMs(line, timeMs, now) {
+    const exit = lineExitMs(line);
+    if (timeMs < exit) {
+      if (timeMs < exit - REWIND_MS) seenAt.delete(line);
+      return null;
+    }
+    const mediaElapsed = timeMs - exit;
+    const seen = seenAt.get(line) ?? now - mediaElapsed;
+    seenAt.set(line, seen);
+    return Math.max(mediaElapsed, now - seen);
+  }
+
+  function exitFade(line, timeMs, now) {
+    const elapsed = exitElapsedMs(line, timeMs, now);
+    if (elapsed === null) return 1;
+    return 1 - cssEase(clamp01(elapsed / FADE_OUT_MS));
+  }
+
+  function isExiting(line, timeMs, now) {
+    const elapsed = exitElapsedMs(line, timeMs, now);
+    return elapsed !== null && elapsed < FADE_OUT_MS + 50;
+  }
+
+  /* ══════════ timing ══════════ */
+  const SWIPE_LEAD_RATIO = 0.1;
+  const SWIPE_DURATION_RATIO = 1.6;
+  const SWIPE_START_FROM = -0.2;
+  const SWIPE_START_TO = 1.4;
+  const SWIPE_WIDTH = 0.1;
+  const FADE_IN_MS = 330;
+  const SETUP_EARLY_MS = 2000;
+  const LONG_WORD_MS = 1500;
+  const GLOW_RATIO = 1.2;
+  const GLOW_MIN_MS = 1200;
+  const GLOW_RADIUS_REM = 0.8;
+
+  function isLineSelected(line, timeMs) {
+    return timeMs + SETUP_EARLY_MS >= line.startMs && timeMs < lineExitMs(line);
+  }
+
+  function sweepAt(token, elapsedMs) {
+    const swipeMs = token.durationMs * SWIPE_DURATION_RATIO;
+    const swipeTime = Math.min(elapsedMs + token.durationMs * SWIPE_LEAD_RATIO, swipeMs);
+    return SWIPE_START_FROM + ((SWIPE_START_TO - SWIPE_START_FROM) * swipeTime) / swipeMs;
+  }
+
+  function glowAt(token, elapsedMs) {
+    if (token.durationMs <= LONG_WORD_MS) return 0;
+    const glowMs = Math.max(token.durationMs * GLOW_RATIO, GLOW_MIN_MS);
+    if (elapsedMs >= glowMs) return 0;
+    return GLOW_RADIUS_REM * (1 - cssEase(elapsedMs / glowMs));
+  }
+
+  function tokenHighlight(token, line, timeMs, now) {
+    const exit = lineExitMs(line);
+    if (timeMs < token.startMs || token.startMs > exit) return null;
+    const elapsed = timeMs - token.startMs;
+    if (timeMs >= exit) {
+      const opacity = exitFade(line, timeMs, now);
+      if (opacity <= 0) return null;
+      return { opacity, solid: SWIPE_START_TO, clear: SWIPE_START_TO, glowRem: 0 };
+    }
+    if (token.durationMs <= 0) {
+      const opacity = cssEase(clamp01(elapsed / FADE_IN_MS));
+      return { opacity, solid: SWIPE_START_TO, clear: SWIPE_START_TO, glowRem: 0 };
+    }
+    const solid = sweepAt(token, elapsed);
+    return { opacity: 1, solid, clear: solid + SWIPE_WIDTH, glowRem: glowAt(token, elapsed) };
+  }
+
+  function tokenSettleMs(token) {
+    if (token.durationMs <= 0) return FADE_IN_MS;
+    const sweep = token.durationMs * SWIPE_DURATION_RATIO;
+    if (token.durationMs <= LONG_WORD_MS) return sweep;
+    return Math.max(sweep, token.durationMs * GLOW_RATIO, GLOW_MIN_MS);
+  }
+
+  function isLineAnimating(line, timeMs, now) {
+    const exiting = isExiting(line, timeMs, now);
+    if (timeMs >= lineExitMs(line)) return exiting;
+    if (!isLineSelected(line, timeMs)) return false;
+    if (line.instrumental) return true;
+    return line.tokens.some(
+      (token) =>
+        !token.space &&
+        timeMs >= token.startMs - 50 &&
+        timeMs <= token.startMs + tokenSettleMs(token) + 50,
+    );
+  }
+
+  /* ══════════ lineBitmaps ══════════ */
+  const BITMAP_PAD = 24;
+
+  class LineBitmaps {
+    constructor() {
+      this.bitmaps = new Map();
+      this.seen = new Set();
+    }
+    begin() {
+      this.seen = new Set();
+    }
+    keep(index) {
+      this.seen.add(index);
+    }
+    get(index, key, width, height, dpr, paint) {
+      this.seen.add(index);
+      const pixelWidth = Math.max(1, Math.ceil(width * dpr));
+      const pixelHeight = Math.max(1, Math.ceil((height + BITMAP_PAD * 2) * dpr));
+      let bitmap = this.bitmaps.get(index);
+      if (!bitmap) {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        bitmap = { canvas, ctx, key: '' };
+        this.bitmaps.set(index, bitmap);
+      }
+      const sized = bitmap.canvas.width === pixelWidth && bitmap.canvas.height === pixelHeight;
+      if (sized && bitmap.key === key) return bitmap.canvas;
+      if (!sized) {
+        bitmap.canvas.width = pixelWidth;
+        bitmap.canvas.height = pixelHeight;
+      }
+      const ctx = bitmap.ctx;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height + BITMAP_PAD * 2);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      paint(ctx, BITMAP_PAD);
+      bitmap.key = key;
+      return bitmap.canvas;
+    }
+    end() {
+      for (const index of this.bitmaps.keys()) {
+        if (!this.seen.has(index)) this.bitmaps.delete(index);
+      }
+    }
+    clear() {
+      this.bitmaps.clear();
+    }
+  }
+
+  /* ══════════ sceneLines ══════════ */
+  function paintLine(frame, layout) {
+    const scene = frame.scene;
+    const timeMs = frame.timeMs;
+    const dpr = frame.dpr;
+    const now = frame.now;
+    return (ctx, top) => {
+      if (layout.line.instrumental) {
+        drawInstrumental(ctx, layout, top, timeMs, scene.typography, scene.frame, dpr, now);
+        return;
+      }
+      drawLine(ctx, layout, top, timeMs, scene.typography, dpr, now, scene.timed);
+    };
+  }
+
+  function litState(layout, timeMs, timed) {
+    if (!timed) return 'static';
+    if (timeMs >= lineExitMs(layout.line)) return 'done';
+    return String(layout.tokens.filter((placed) => placed.token.startMs <= timeMs).length);
+  }
+
+  function visibleLines(frame) {
+    const scene = frame.scene;
+    const motion = frame.motion;
+    const now = frame.now;
+    const timeMs = frame.timeMs;
+    const dpr = frame.dpr;
+    const lines = [];
+    scene.layouts.forEach((layout, index) => {
+      const offset = motion.offsetFor(index, now);
+      const exact = layout.top - motion.position + offset;
+      const bottom = exact + layout.height + BITMAP_PAD;
+      if (bottom < 0 || exact - BITMAP_PAD > scene.height) return;
+      const live = scene.timed && isLineAnimating(layout.line, timeMs, now);
+      const moving = offset !== 0 || motion.isWheelMoving();
+      lines.push({
+        index,
+        layout,
+        top: moving ? exact : Math.round(exact * dpr) / dpr,
+        key: live ? `live:${now}` : `still:${scene.version}:${litState(layout, timeMs, scene.timed)}`,
+        live,
+        fading: live && timeMs >= lineExitMs(layout.line),
+        moving,
+      });
+    });
+    return lines;
+  }
+
+  function lineBitmap(frame, line) {
+    return frame.bitmaps.get(
+      line.index,
+      line.key,
+      frame.scene.width,
+      line.layout.height,
+      frame.dpr,
+      paintLine(frame, line.layout),
+    );
+  }
+
+  /* ══════════ liveLayer ══════════ */
+  class LiveLayer {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.shown = false;
+      canvas.style.visibility = 'hidden';
+    }
+    hide() {
+      if (!this.shown) return;
+      this.shown = false;
+      this.canvas.style.visibility = 'hidden';
+    }
+    draw(pieces, width, dpr) {
+      const ctx = this.ctx;
+      if (!ctx || pieces.length === 0) {
+        this.hide();
+        return;
+      }
+      const snap = (value, round) => round(value * dpr) / dpr;
+      const top = snap(Math.min(...pieces.map((piece) => piece.top - BITMAP_PAD)), Math.floor);
+      const bottom = snap(Math.max(...pieces.map((piece) => piece.top + piece.height + BITMAP_PAD)), Math.ceil);
+      const pixelWidth = Math.max(1, Math.round(width * dpr));
+      const pixelHeight = Math.max(1, Math.round((bottom - top) * dpr));
+      if (this.canvas.width !== pixelWidth) this.canvas.width = pixelWidth;
+      if (this.canvas.height !== pixelHeight) this.canvas.height = pixelHeight;
+      const style = this.canvas.style;
+      const height = `${bottom - top}px`;
+      const transform = `translateY(${top}px)`;
+      if (style.height !== height) style.height = height;
+      if (style.transform !== transform) style.transform = transform;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, bottom - top);
+      for (const piece of pieces) {
+        ctx.drawImage(
+          piece.bitmap,
+          0,
+          piece.top - top - BITMAP_PAD,
+          piece.bitmap.width / dpr,
+          piece.bitmap.height / dpr,
+        );
+      }
+      if (!this.shown) {
+        this.shown = true;
+        style.visibility = 'visible';
+      }
+    }
+  }
+
+  /* ══════════ drawScene ══════════ */
+  function canSplit(frame, lines) {
+    if (frame.fog.isMoving(frame.now)) return false;
+    if (lines.some((line) => line.moving)) return false;
+    const insets = frame.fog.insets(frame.scene.height, frame.now);
+    const limit = frame.scene.height - insets.bottom;
+    return lines
+      .filter((line) => line.live)
+      .every(
+        (line) =>
+          line.top - BITMAP_PAD >= insets.top &&
+          line.top + line.layout.height + BITMAP_PAD <= limit,
+      );
+  }
+
+  function paintBase(frame, lines) {
+    const ctx = frame.ctx;
+    const scene = frame.scene;
+    const dpr = frame.dpr;
+    const now = frame.now;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, scene.width, scene.height);
+    ctx.imageSmoothingEnabled = true;
+    for (const line of lines) {
+      const bitmap = lineBitmap(frame, line);
+      if (!bitmap) continue;
+      ctx.drawImage(bitmap, 0, line.top - BITMAP_PAD, bitmap.width / dpr, bitmap.height / dpr);
+    }
+    frame.fog.draw(ctx, scene.width, scene.height, now);
+  }
+
+  function drawScene(frame, previous, live) {
+    const lines = visibleLines(frame);
+    const animating = lines.some((line) => line.live);
+    const fading = lines.some((line) => line.fading);
+    const split = canSplit(frame, lines);
+    const baseLines = split ? lines.filter((line) => !line.live) : lines;
+    const signature =
+      (split ? 'split|' : 'full|') +
+      baseLines.map((line) => `${line.index}@${line.top.toFixed(2)}#${line.key}`).join('|');
+    frame.bitmaps.begin();
+    for (const line of lines) frame.bitmaps.keep(line.index);
+    if (signature !== previous || frame.fog.isMoving(frame.now)) {
+      paintBase(frame, baseLines);
+    }
+    if (split) {
+      const pieces = [];
+      for (const line of lines.filter((entry) => entry.live)) {
+        const bitmap = lineBitmap(frame, line);
+        if (bitmap) pieces.push({ bitmap, top: line.top, height: line.layout.height });
+      }
+      live.draw(pieces, frame.scene.width, frame.dpr);
+    } else {
+      live.hide();
+    }
+    frame.bitmaps.end();
+    return { animating, fading, signature };
+  }
+
+  /* ══════════ scrollPlan ══════════ */
+  const SCROLL_TIME_OFFSET_MS = 500;
+  const TARGET_RATIO = 0.37;
+  const EARLY_SCROLL_CONSIDER_MS = 540;
+  const ENDING_THRESHOLD_MS = 500;
+
+  function activeLineIndices(layouts, scrollTime) {
+    const active = [];
+    layouts.forEach(({ line }, index) => {
+      if (
+        scrollTime >= line.startMs - EARLY_SCROLL_CONSIDER_MS &&
+        (scrollTime < line.nextStartMs || scrollTime < line.endMs)
+      ) {
+        active.push(index);
+      }
+    });
+    return active.length > 0 || layouts.length === 0 ? active : [0];
+  }
+
+  function findAnchor(layouts, sung, scrollTime) {
+    const running = sung.filter((index) => {
+      const line = layouts[index].line;
+      return line.startMs <= scrollTime && scrollTime < line.endMs;
+    });
+    const started = sung.filter((index) => layouts[index].line.startMs <= scrollTime);
+    return running.length ? running[running.length - 1] : (started.length ? started[started.length - 1] : sung[0]);
+  }
+
+  function scrollTarget(layouts, scrollTime, viewportHeight) {
+    const active = activeLineIndices(layouts, scrollTime);
+    const sung = active.filter(
+      (index, position) =>
+        scrollTime < layouts[index].line.endMs - ENDING_THRESHOLD_MS || position === active.length - 1,
+    );
+    const anchorIndex = findAnchor(layouts, sung, scrollTime);
+    const first = layouts[sung[0]];
+    const last = layouts[sung[sung.length - 1]];
+    const anchor = layouts[anchorIndex];
+    const centre =
+      sung.reduce((total, index) => total + layouts[index].top + layouts[index].height / 2, 0) / sung.length;
+    let scrollTop = centre - viewportHeight * TARGET_RATIO;
+    scrollTop = Math.max(scrollTop, last.top + last.height - viewportHeight);
+    scrollTop = Math.min(scrollTop, last.top);
+    scrollTop = Math.min(scrollTop, first.top);
+    scrollTop = Math.max(scrollTop, anchor.top + anchor.height - viewportHeight);
+    scrollTop = Math.min(scrollTop, anchor.top);
+    return {
+      active,
+      scrollTop,
+      anchor: anchorIndex,
+      overflows: last.top + last.height - first.top > viewportHeight,
+    };
+  }
+
+  function maxScrollFor(layouts, viewportHeight) {
+    const last = layouts[layouts.length - 1];
+    if (!last) return 0;
+    const content = last.top + last.height;
+    const tail = 1 - TARGET_RATIO;
+    const bottom = Math.max(
+      last.top + last.height / 2 + viewportHeight * tail - content,
+      viewportHeight - content,
+      viewportHeight * tail - last.height / 2,
+      0,
+    );
+    return Math.max(0, content + Math.ceil(bottom) - viewportHeight);
+  }
+
+  /* ══════════ scrollMotion ══════════ */
+  const BASE_DURATION_MS = 750;
+  const MAX_DURATION_MS = 1900;
+  const WHEEL_SMOOTHING_MS = 70;
+  const MIN_GLIDE_PX = 2;
+
+  function glideDuration(relativeIndex, delta) {
+    const distance = Math.abs(relativeIndex);
+    const above = (relativeIndex < 0 && delta >= 0) || (relativeIndex > 0 && delta < 0);
+    if (above) return BASE_DURATION_MS + Math.min(distance, 6) * 20;
+    return BASE_DURATION_MS + Math.log(distance + 2) * 80 + (distance + 1) * 20;
+  }
+
+  class ScrollMotion {
+    constructor() {
+      this.position = 0;
+      this.max = 0;
+      this.glides = [];
+      this.wheelTarget = null;
+    }
+    setMax(max) {
+      this.max = Math.max(0, max);
+      this.position = this.clamp(this.position);
+      if (this.wheelTarget !== null) this.wheelTarget = this.clamp(this.wheelTarget);
+    }
+    jumpTo(value) {
+      this.position = this.clamp(value);
+      this.glides = [];
+      this.wheelTarget = null;
+    }
+    glideTo(value, anchor, now) {
+      const target = this.clamp(value);
+      this.wheelTarget = null;
+      const delta = target - this.position;
+      if (Math.abs(delta) <= MIN_GLIDE_PX) {
+        this.position = target;
+        return;
+      }
+      this.glides.push({ delta, startedAt: now, anchor });
+      this.position = target;
+    }
+    wheel(delta) {
+      this.wheelTarget = this.clamp((this.wheelTarget ?? this.position) + delta);
+    }
+    isWheelMoving() {
+      return this.wheelTarget !== null && Math.abs(this.wheelTarget - this.position) >= 0.5;
+    }
+    step(now, elapsedMs) {
+      this.glides = this.glides.filter((glide) => now - glide.startedAt < MAX_DURATION_MS);
+      if (this.wheelTarget === null) return;
+      const remaining = this.wheelTarget - this.position;
+      if (Math.abs(remaining) < 0.5) {
+        this.position = this.wheelTarget;
+        return;
+      }
+      const factor = 1 - Math.exp(-elapsedMs / WHEEL_SMOOTHING_MS);
+      this.position += remaining * factor;
+    }
+    offsetFor(index, now) {
+      let offset = 0;
+      for (const glide of this.glides) {
+        const progress = clamp01(
+          (now - glide.startedAt) / glideDuration(index - glide.anchor, glide.delta),
+        );
+        offset += glide.delta * (1 - scrollEasing(progress));
+      }
+      return offset;
+    }
+    isMoving() {
+      return this.glides.length > 0 || this.isWheelMoving();
+    }
+    atTop() {
+      return this.position <= 4;
+    }
+    atBottom() {
+      return this.max - this.position <= 4;
+    }
+    clamp(value) {
+      return Math.min(this.max, Math.max(0, value));
+    }
+  }
+
+  /* ══════════ scrollFollow ══════════ */
+  const TIME_JUMP_MS = 500;
+
+  class ScrollFollower {
+    constructor() {
+      this.committed = [];
+      this.pinned = null;
+      this.lastTimeMs = Number.NaN;
+      this.forced = true;
+    }
+    reset() {
+      this.committed = [];
+      this.pinned = null;
+      this.forced = true;
+    }
+    decide(layouts, timeMs, viewportHeight) {
+      if (layouts.length === 0) return null;
+      const scrollTime = timeMs + SCROLL_TIME_OFFSET_MS;
+      const jumped = Number.isNaN(this.lastTimeMs) || Math.abs(timeMs - this.lastTimeMs) > TIME_JUMP_MS;
+      this.lastTimeMs = timeMs;
+      const target = scrollTarget(layouts, scrollTime, viewportHeight);
+      const entered = target.active.some(
+        (index) => !this.committed.includes(index) && scrollTime >= layouts[index].line.startMs,
+      );
+      const pinnedEnded =
+        this.pinned !== null &&
+        this.pinned !== target.anchor &&
+        (!target.active.includes(this.pinned) || scrollTime >= layouts[this.pinned].line.endMs);
+      if (!this.forced && !jumped && !entered && !pinnedEnded) return null;
+      this.forced = false;
+      this.committed = target.active;
+      this.pinned = target.overflows ? target.anchor : null;
+      return {
+        scrollTop: target.scrollTop,
+        anchor: target.active[target.active.length - 1] ?? 0,
+      };
+    }
+    apply(motion, layouts, timeMs, viewportHeight, pinnedTop, now) {
+      const decision = this.decide(layouts, timeMs, viewportHeight);
+      if (!decision) return;
+      const target = pinnedTop ? 0 : decision.scrollTop;
+      if (now === null) motion.jumpTo(target);
+      else motion.glideTo(target, decision.anchor, now);
+    }
+  }
+
+  /* ══════════ edgeFog ══════════ */
+  const FOG_TOP = 0.22;
+  const FOG_BOTTOM = 0.26;
+  const FOG_TRANSITION_MS = 450;
+
+  function tweenValue(tween, now) {
+    const progress = clamp01((now - tween.startedAt) / FOG_TRANSITION_MS);
+    return tween.from + (tween.to - tween.from) * fogEasing(progress);
+  }
+
+  class EdgeFog {
+    constructor() {
+      this.enabled = true;
+      this.top = { from: 0, to: 0, startedAt: 0 };
+      this.bottom = { from: FOG_BOTTOM, to: FOG_BOTTOM, startedAt: 0 };
+      this.edges = '';
+    }
+    track(atTop, atBottom, now) {
+      this.update(atTop, atBottom, now);
+      const edges = `${atTop}:${atBottom}`;
+      if (edges === this.edges) return false;
+      this.edges = edges;
+      return true;
+    }
+    update(atTop, atBottom, now) {
+      this.top = this.retarget(this.top, atTop ? 0 : FOG_TOP, now);
+      this.bottom = this.retarget(this.bottom, atBottom ? 0 : FOG_BOTTOM, now);
+    }
+    insets(height, now) {
+      if (!this.enabled) return { top: 0, bottom: 0 };
+      return {
+        top: tweenValue(this.top, now) * height,
+        bottom: tweenValue(this.bottom, now) * height,
+      };
+    }
+    isMoving(now) {
+      return now - this.top.startedAt < FOG_TRANSITION_MS || now - this.bottom.startedAt < FOG_TRANSITION_MS;
+    }
+    draw(ctx, width, height, now) {
+      if (!this.enabled) return;
+      const top = tweenValue(this.top, now) * height;
+      const bottom = tweenValue(this.bottom, now) * height;
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      if (top > 0.5) {
+        const gradient = ctx.createLinearGradient(0, 0, 0, top);
+        gradient.addColorStop(0, 'rgba(0, 0, 0, 1)');
+        gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, width, top);
+      }
+      if (bottom > 0.5) {
+        const gradient = ctx.createLinearGradient(0, height - bottom, 0, height);
+        gradient.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        gradient.addColorStop(1, 'rgba(0, 0, 0, 1)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, height - bottom, width, bottom);
+      }
+      ctx.restore();
+    }
+    retarget(tween, to, now) {
+      if (tween.to === to) return tween;
+      return { from: tweenValue(tween, now), to, startedAt: now };
+    }
+  }
+
+  /* ══════════ frameLoop ══════════ */
+  const POLL_MS = 50;
+
+  function isWindowVisible() {
+    return typeof document === 'undefined' ? true : !document.hidden;
+  }
+  function onWindowVisibilityChange(callback) {
+    if (typeof document === 'undefined') return () => {};
+    const handler = () => callback(!document.hidden);
+    document.addEventListener('visibilitychange', handler);
+    return () => document.removeEventListener('visibilitychange', handler);
+  }
+
+  class FrameLoop {
+    constructor(tick) {
+      this.tick = tick;
+      this.rafId = null;
+      this.pollId = null;
+      this.lastFrame = 0;
+      this.stopWatchingVisibility = onWindowVisibilityChange((visible) => {
+        if (visible) this.poke();
+      });
+      this.onFrame = this.onFrame.bind(this);
+    }
+    poke() {
+      if (this.pollId !== null) {
+        window.clearTimeout(this.pollId);
+        this.pollId = null;
+      }
+      if (this.rafId !== null) return;
+      this.rafId = requestAnimationFrame(this.onFrame);
+    }
+    dispose() {
+      if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+      if (this.pollId !== null) window.clearTimeout(this.pollId);
+      this.rafId = null;
+      this.pollId = null;
+      this.stopWatchingVisibility();
+    }
+    onFrame(now) {
+      this.rafId = null;
+      if (!isWindowVisible()) return;
+      const elapsed = this.lastFrame === 0 ? 16 : Math.min(100, now - this.lastFrame);
+      this.lastFrame = now;
+      const demand = this.tick(now, elapsed);
+      if (demand === 'animate') {
+        this.rafId = requestAnimationFrame(this.onFrame);
+      } else if (demand === 'poll') {
+        this.pollId = window.setTimeout(() => {
+          this.pollId = null;
+          this.poke();
+        }, POLL_MS);
+      }
+    }
+  }
+
+  /* ══════════ lyricsScene ══════════ */
+  const SIDE_INSET = 24;
+  const TOP_INSET = 32;
+
+  class LyricsScene {
+    constructor(ctx, host, onFontsReady) {
+      this.ctx = ctx;
+      this.host = host;
+      this.onFontsReady = onFontsReady;
+      this.lines = [];
+      this.shiftMs = 0;
+      this.timed = true;
+      this.layouts = [];
+      this.width = 0;
+      this.height = 0;
+      this.typography = Object.assign({}, LYRICS_TYPOGRAPHY, { family: resolveFamily(host) });
+      this.measure = createTextMeasure(ctx);
+      this.version = 0;
+      this.remeasure = this.remeasure.bind(this);
+      if (document.fonts) document.fonts.addEventListener('loadingdone', this.remeasure);
+      void loadLyricsFonts(this.typography).then(this.remeasure);
+    }
+    remeasure() {
+      this.measure = createTextMeasure(this.ctx);
+      this.relayout();
+      this.onFontsReady();
+    }
+    dispose() {
+      if (document.fonts) document.fonts.removeEventListener('loadingdone', this.remeasure);
+    }
+    get frame() {
+      const left = SIDE_INSET + this.typography.paddingX;
+      return { left, width: Math.max(1, this.width - left * 2), top: TOP_INSET };
+    }
+    setLyrics(lyrics) {
+      const model = buildLines(lyrics);
+      this.lines = model.lines;
+      this.shiftMs = model.shiftMs;
+      this.timed = model.timed;
+      this.relayout();
+      const text = lyrics.map((line) => line.words || '').join('\n');
+      void loadLyricsFonts(this.typography, text);
+    }
+    setSize(width, height) {
+      const widthChanged = width !== this.width;
+      this.width = width;
+      this.height = height;
+      if (widthChanged) this.relayout();
+    }
+    relayout() {
+      this.version += 1;
+      this.layouts = this.width > 0 ? layoutLines(this.lines, this.measure, this.typography, this.frame) : [];
+    }
+    maxScroll() {
+      return maxScrollFor(this.layouts, this.height);
+    }
+    contentBottom() {
+      const last = this.layouts[this.layouts.length - 1];
+      return last ? last.top + last.height : 0;
+    }
+    lineAt(y, scroll) {
+      const contentY = y + scroll;
+      const index = this.layouts.findIndex(
+        (layout) => contentY >= layout.top && contentY < layout.top + layout.height,
+      );
+      return index >= 0 ? index : null;
+    }
+  }
+
+  /* ══════════ lyricsCanvasRenderer ══════════ */
+  class LyricsCanvasRenderer {
+    constructor(canvas, liveCanvas, clock, onEdges) {
+      this.canvas = canvas;
+      this.clock = clock;
+      this.onEdges = onEdges;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('2d canvas is not available');
+      this.ctx = ctx;
+      this.scene = new LyricsScene(ctx, canvas, () => this.snap());
+      this.motion = new ScrollMotion();
+      this.follower = new ScrollFollower();
+      this.fog = new EdgeFog();
+      this.bitmaps = new LineBitmaps();
+      this.loop = new FrameLoop(this.tick.bind(this));
+      this.live = new LiveLayer(liveCanvas);
+      this.dpr = 1;
+      this.following = true;
+      this.pinnedTop = false;
+      this.signature = '';
+    }
+    setLyrics(lyrics) {
+      this.scene.setLyrics(lyrics);
+      this.motion.jumpTo(0);
+      this.snap();
+    }
+    resize(width, height, dpr) {
+      this.dpr = dpr;
+      this.canvas.width = Math.max(1, Math.round(width * dpr));
+      this.canvas.height = Math.max(1, Math.round(height * dpr));
+      this.scene.setSize(width, height);
+      this.snap();
+    }
+    setFogEnabled(enabled) {
+      this.fog.enabled = enabled;
+      this.signature = '';
+      this.loop.poke();
+    }
+    setPinnedTop(pinned) {
+      this.pinnedTop = pinned;
+      this.follower.reset();
+      this.loop.poke();
+    }
+    follow() {
+      this.following = true;
+      this.follower.reset();
+      this.loop.poke();
+    }
+    wheel(deltaY) {
+      this.following = false;
+      this.motion.wheel(deltaY);
+      this.loop.poke();
+    }
+    lineStartAt(y) {
+      if (!this.scene.timed) return null;
+      const index = this.scene.lineAt(y, this.motion.position);
+      return index === null ? null : this.scene.lines[index].startMs;
+    }
+    invalidate() {
+      this.loop.poke();
+    }
+    dispose() {
+      this.loop.dispose();
+      this.scene.dispose();
+      this.bitmaps.clear();
+    }
+    lyricTimeMs() {
+      return this.clock.timeMs() + this.scene.shiftMs;
+    }
+    followScroll(now) {
+      if (!this.scene.timed) return;
+      this.follower.apply(
+        this.motion,
+        this.scene.layouts,
+        this.lyricTimeMs(),
+        this.scene.height,
+        this.pinnedTop,
+        now,
+      );
+    }
+    snap() {
+      this.signature = '';
+      this.motion.setMax(this.scene.maxScroll());
+      this.follower.reset();
+      if (this.following) this.followScroll(null);
+      this.loop.poke();
+    }
+    tick(now, elapsedMs) {
+      if (this.following) this.followScroll(now);
+      this.motion.step(now, elapsedMs);
+      const atTop = this.motion.atTop();
+      const atBottom = this.motion.atBottom();
+      if (this.fog.track(atTop, atBottom, now)) this.onEdges(atTop, atBottom);
+      const result = drawScene(
+        {
+          ctx: this.ctx,
+          scene: this.scene,
+          motion: this.motion,
+          fog: this.fog,
+          bitmaps: this.bitmaps,
+          dpr: this.dpr,
+          now,
+          timeMs: this.lyricTimeMs(),
+        },
+        this.signature,
+        this.live,
+      );
+      this.signature = result.signature;
+      if (this.motion.isMoving() || this.fog.isMoving(now) || result.fading) return 'animate';
+      if (!this.clock.playing()) return 'idle';
+      return result.animating ? 'animate' : 'poll';
+    }
+  }
+
+  /* ══════════ mediaClock / pixelSnap ══════════ */
+  const MAX_CARRY_MS = 100;
+
+  function createMediaClock(audio) {
+    let anchor = null;
+    return {
+      timeMs() {
+        if (!audio || Number.isNaN(audio.currentTime)) {
+          anchor = null;
+          return 0;
+        }
+        const mediaMs = audio.currentTime * 1000;
+        const frameMs = performance.now();
+        const running = !audio.paused && !audio.ended && audio.readyState > 2;
+        if (!running || !anchor || anchor.mediaMs !== mediaMs) {
+          anchor = { mediaMs, frameMs, rate: audio.playbackRate || 1 };
+          return mediaMs;
+        }
+        const carried = Math.min(Math.max(frameMs - anchor.frameMs, 0), MAX_CARRY_MS);
+        return anchor.mediaMs + carried * anchor.rate;
+      },
+      playing() {
+        return Boolean(audio && !audio.paused);
+      },
+    };
+  }
+
+  function snapStage(host, stage) {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = host.getBoundingClientRect();
+    const left = Math.round(rect.left * dpr);
+    const top = Math.round(rect.top * dpr);
+    const width = (Math.round(rect.right * dpr) - left) / dpr;
+    const height = (Math.round(rect.bottom * dpr) - top) / dpr;
+    const shiftX = left / dpr - rect.left;
+    const shiftY = top / dpr - rect.top;
+    stage.style.width = width + 'px';
+    stage.style.height = height + 'px';
+    stage.style.transform = `translate(${shiftX}px, ${shiftY}px)`;
+    return { width, height, dpr };
+  }
+
+  return {
+    buildSourceLines,
+    buildLines,
+    LyricsCanvasRenderer,
+    createMediaClock,
+    snapStage,
+  };
+})();
+
+/* ──────────────────────────────────────────────────────────
+   Интеграция караоке-канваса со шторкой текста
+   ────────────────────────────────────────────────────────── */
+const KARAOKE_FREE_SCROLL_MS = 6000;
+const KARAOKE_LINE_DELTA_PX = 40;
+const KARAOKE_FRESH_TRACK_MS = 2000;
+const KARAOKE_TOP_PIN_MAX_MS = 8000;
+const KARAOKE_SNAP_CHECK_MS = 250;
+
+let karaoke = null;
+let karaokePending = null;
+
+function destroyKaraoke() {
+  if (!karaoke) return;
+  const k = karaoke;
+  karaoke = null;
+  try { if (k.observer) k.observer.disconnect(); } catch (e) {}
+  clearInterval(k.snapTimer);
+  clearTimeout(k.followTimer);
+  clearTimeout(k.snapTimeout);
+  window.removeEventListener('resize', k.snap);
+  k.host.removeEventListener('wheel', k.onWheel);
+  k.host.removeEventListener('pointerdown', k.onPointerDown);
+  k.host.removeEventListener('pointermove', k.onPointerMove);
+  k.host.removeEventListener('pointerup', k.onPointerUp);
+  k.host.removeEventListener('pointercancel', k.onPointerUp);
+  k.host.removeEventListener('click', k.onClick);
+  k.host.removeEventListener('mousemove', k.onMouseMove);
+  audio.removeEventListener('timeupdate', k.onAudioTick);
+  audio.removeEventListener('seeked', k.onAudioTick);
+  audio.removeEventListener('play', k.onAudioTick);
+  k.host.style.cursor = '';
+  try { k.renderer.dispose(); } catch (e) {}
+  k.live.style.visibility = 'hidden';
+}
+
+function mountKaraoke() {
+  if (karaoke || !karaokePending) return;
+  const pending = karaokePending;
+  const host = pending.host;
+  const stage = pending.stage;
+  const canvas = pending.canvas;
+  const live = pending.live;
+  const fogTop = pending.fogTop;
+  const fogBottom = pending.fogBottom;
+  const source = pending.source;
+
+  const clock = LyricsKaraoke.createMediaClock(audio);
+  const renderer = new LyricsKaraoke.LyricsCanvasRenderer(canvas, live, clock, (atTop, atBottom) => {
+    fogTop.classList.toggle('off', atTop);
+    fogBottom.classList.toggle('off', atBottom);
+  });
+
+  // Как в Liner: свежий трек (позиция < 2 c или ещё грузится) стартует прибитым к верху,
+  // отпускает его старт воспроизведения (тоже < 2 c) либо 8 секунд.
+  const hasSrc = Boolean(audio.getAttribute('src'));
+  const loading = !hasSrc || audio.readyState === 0;
+  const positionMs = (audio.currentTime || 0) * 1000;
+  let pinned = loading || positionMs < KARAOKE_FRESH_TRACK_MS;
+  const pinnedAt = performance.now();
+  renderer.setPinnedTop(pinned);
+  renderer.setLyrics(source);
+
+  let size = '';
+  const snap = () => {
+    if (karaoke !== state) return;
+    const box = LyricsKaraoke.snapStage(host, stage);
+    const next = box.width + 'x' + box.height + '@' + box.dpr;
+    if (next === size) return;
+    size = next;
+    renderer.resize(box.width, box.height, box.dpr);
+  };
+
+  const releasePin = () => {
+    if (!pinned) return;
+    pinned = false;
+    renderer.setPinnedTop(false);
+  };
+
+  const followAgain = () => {
+    clearTimeout(state.followTimer);
+    state.followTimer = 0;
+    renderer.follow();
+  };
+
+  const scheduleFollow = () => {
+    clearTimeout(state.followTimer);
+    state.followTimer = window.setTimeout(followAgain, KARAOKE_FREE_SCROLL_MS);
+  };
+
+  const seekToLine = (clientY) => {
+    const rect = host.getBoundingClientRect();
+    const startMs = renderer.lineStartAt(clientY - rect.top);
+    if (startMs === null) return;
+    releasePin();
+    audio.currentTime = startMs / 1000;
+    if (audio.paused) play();
+    hapticFeedback('light');
+    followAgain();
+  };
+
+  const onWheel = (event) => {
+    event.preventDefault();
+    const scale = event.deltaMode === 1 ? KARAOKE_LINE_DELTA_PX : 1;
+    releasePin();
+    renderer.wheel(event.deltaY * scale);
+    scheduleFollow();
+  };
+
+  const onMouseMove = (event) => {
+    const rect = host.getBoundingClientRect();
+    const cursor = renderer.lineStartAt(event.clientY - rect.top) === null ? 'default' : 'pointer';
+    if (host.style.cursor !== cursor) host.style.cursor = cursor;
+  };
+
+  let suppressClickUntil = 0;
+  const onClick = (event) => {
+    if (performance.now() < suppressClickUntil) return;
+    seekToLine(event.clientY);
+  };
+
+  let touch = null;
+  const onPointerDown = (event) => {
+    if (event.pointerType === 'mouse') return;
+    suppressClickUntil = performance.now() + 700;
+    touch = { id: event.pointerId, lastY: event.clientY, startX: event.clientX, startY: event.clientY, moved: false };
+    try { host.setPointerCapture(event.pointerId); } catch (e) {}
+  };
+
+  const onPointerMove = (event) => {
+    if (!touch || event.pointerId !== touch.id) return;
+    const travel = Math.abs(event.clientY - touch.startY) + Math.abs(event.clientX - touch.startX);
+    if (!touch.moved && travel > 8) {
+      touch.moved = true;
+      releasePin();
+    }
+    if (!touch.moved) return;
+    const dy = touch.lastY - event.clientY;
+    touch.lastY = event.clientY;
+    if (dy !== 0) {
+      renderer.wheel(dy);
+      scheduleFollow();
+    }
+  };
+
+  const onPointerUp = (event) => {
+    if (!touch || event.pointerId !== touch.id) return;
+    const moved = touch.moved;
+    touch = null;
+    if (!moved) seekToLine(event.clientY);
+  };
+
+  const onAudioTick = () => {
+    renderer.invalidate();
+    if (!pinned) return;
+    const playing = !audio.paused;
+    const audioTimeMs = clock.timeMs();
+    const freshAudioPlaying = playing && audioTimeMs < KARAOKE_FRESH_TRACK_MS;
+    if (freshAudioPlaying || performance.now() - pinnedAt > KARAOKE_TOP_PIN_MAX_MS) releasePin();
+  };
+
+  const state = {
+    renderer,
+    host,
+    live,
+    observer: null,
+    snap,
+    snapTimer: 0,
+    snapTimeout: 0,
+    followTimer: 0,
+    onWheel,
+    onClick,
+    onMouseMove,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onAudioTick,
+  };
+  karaoke = state;
+  karaokePending = null;
+
+  snap();
+  if (typeof ResizeObserver !== 'undefined') {
+    state.observer = new ResizeObserver(snap);
+    state.observer.observe(host);
+  }
+  state.snapTimer = window.setInterval(snap, KARAOKE_SNAP_CHECK_MS);
+  // шторка выезжает 440 мс — после приезда доводим субпиксельную привязку
+  state.snapTimeout = window.setTimeout(snap, 480);
+  window.addEventListener('resize', snap);
+
+  host.addEventListener('wheel', onWheel, { passive: false });
+  host.addEventListener('click', onClick);
+  host.addEventListener('mousemove', onMouseMove);
+  host.addEventListener('pointerdown', onPointerDown);
+  host.addEventListener('pointermove', onPointerMove);
+  host.addEventListener('pointerup', onPointerUp);
+  host.addEventListener('pointercancel', onPointerUp);
+  audio.addEventListener('timeupdate', onAudioTick);
+  audio.addEventListener('seeked', onAudioTick);
+  audio.addEventListener('play', onAudioTick);
+}
+
+function renderPlainLyrics(container, data) {
+  container.classList.add('plain-lyrics');
+
+  function formatCensorship(str) {
+    let s = str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+    // Объединяем подряд идущие цензуры (например, '#### #### ####') в одну сплошную плашку
+    s = s.replace(/([#*]{2,}(?:[\s,–—\-]+[#*]{2,})*)/g, (fullMatch) => {
+      const tokens = fullMatch.match(/[#*]{2,}/g) || [];
+      const count = tokens.length;
+      const isHard = tokens.some((t) => t.includes('*'));
+      const cls = isHard ? 'censor censor-hard' : 'censor censor-mat';
+
+      if (count <= 1) {
+        return '<span class="' + cls + '"></span>';
+      }
+
+      const emWidth = (count * (isHard ? 2.9 : 2.6)).toFixed(1);
+      return '<span class="' + cls + '" style="width: ' + emWidth + 'em;"></span>';
+    });
+
+    return s;
+  }
+
+  data.lines.forEach((line) => {
+    if (line.isBreak) {
+      const sp = document.createElement('div');
+      sp.className = 'lyrics-space';
+      container.appendChild(sp);
+      return;
+    }
+
+    const div = document.createElement('div');
+    if (/^\[.+\]$/.test(line.text.trim())) {
+      div.className = 'lyrics-header-line';
+      div.textContent = line.text;
+    } else {
+      div.className = 'lyrics-line';
+      div.innerHTML = formatCensorship(line.text);
+    }
+    container.appendChild(div);
+  });
+}
+
+function renderKaraokeLyrics(container, sheet, data) {
+  const source = LyricsKaraoke.buildSourceLines(data);
+  if (!source.length) return;
+
+  container.classList.add('karaoke');
+  if (sheet) sheet.classList.add('karaoke');
+
+  const stage = document.createElement('div');
+  stage.className = 'karaoke-stage';
+  const canvas = document.createElement('canvas');
+  canvas.className = 'karaoke-canvas';
+  canvas.setAttribute('aria-hidden', 'true');
+  const live = document.createElement('canvas');
+  live.className = 'karaoke-live';
+  live.setAttribute('aria-hidden', 'true');
+  stage.appendChild(canvas);
+  stage.appendChild(live);
+
+  const fogTop = document.createElement('div');
+  fogTop.className = 'karaoke-fog karaoke-fog-top off';
+  const fogBottom = document.createElement('div');
+  fogBottom.className = 'karaoke-fog karaoke-fog-bottom';
+
+  container.appendChild(stage);
+  container.appendChild(fogTop);
+  container.appendChild(fogBottom);
+
+  karaokePending = { host: container, stage, canvas, live, fogTop, fogBottom, source };
+  if (sheet && sheet.classList.contains('open')) mountKaraoke();
+}
+
 function renderLyrics() {
   const container = $('lyricsContent');
   if (!container || currentIndex < 0) return;
+  const sheet = $('lyricsSheet');
   const t = tracks[currentIndex];
   $('lyricsTitle').textContent = t ? t.title : 'Текст песни';
   const artistEl = $('lyricsArtist');
   if (artistEl) {
     artistEl.textContent = t ? (t.artist + (t.album ? ' · ' + t.album : '')) : '';
   }
+
+  destroyKaraoke();
+  karaokePending = null;
+  container.classList.remove('karaoke');
+  container.classList.remove('plain-lyrics');
+  if (sheet) sheet.classList.remove('karaoke');
+  container.scrollTop = 0;
 
   const raw = loadLyrics(t);
   currentLyricsData = parseLyrics(raw);
@@ -8188,66 +10322,16 @@ function renderLyrics() {
     return;
   }
 
-  container.classList.toggle('plain-lyrics', !currentLyricsData.hasTimestamps);
-
-  function formatCensorship(str) {
-    let s = str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-
-    // Объединяем подряд идущие цензуры (например, '#### #### ####') в одну сплошную плашку
-    s = s.replace(/([#*]{2,}(?:[\s,–—\-]+[#*]{2,})*)/g, (fullMatch) => {
-      const tokens = fullMatch.match(/[#*]{2,}/g) || [];
-      const count = tokens.length;
-      const isHard = tokens.some(t => t.includes('*'));
-      const cls = isHard ? 'censor censor-hard' : 'censor censor-mat';
-
-      if (count <= 1) {
-        return '<span class="' + cls + '"></span>';
-      }
-
-      const emWidth = (count * (isHard ? 2.9 : 2.6)).toFixed(1);
-      return '<span class="' + cls + '" style="width: ' + emWidth + 'em;"></span>';
-    });
-
-    return s;
+  if (!currentLyricsData.hasTimestamps) {
+    renderPlainLyrics(container, currentLyricsData);
+    return;
   }
 
-  currentLyricsData.lines.forEach((line, idx) => {
-    if (line.isBreak) {
-      const sp = document.createElement('div');
-      sp.className = 'lyrics-space';
-      container.appendChild(sp);
-      return;
-    }
-
-    const div = document.createElement('div');
-    div.dataset.lidx = String(idx);
-
-    if (!currentLyricsData.hasTimestamps && /^\[.+\]$/.test(line.text.trim())) {
-      div.className = 'lyrics-header-line';
-      div.textContent = line.text;
-    } else {
-      div.className = 'lyrics-line';
-      div.innerHTML = formatCensorship(line.text);
-    }
-
-    if (line.time >= 0) {
-      div.addEventListener('click', () => {
-        audio.currentTime = line.time;
-        if (audio.paused) play();
-        hapticFeedback('light');
-        syncLyricsHighlight(true);
-      });
-    }
-    container.appendChild(div);
-  });
-
-  syncLyricsHighlight(true);
+  renderKaraokeLyrics(container, sheet, currentLyricsData);
 }
 
 function syncLyricsHighlight(forceScroll) {
+  if (karaoke || karaokePending) return;
   if (!currentLyricsData || !currentLyricsData.hasTimestamps || !$('lyricsSheet').classList.contains('open')) return;
   const curTime = audio.currentTime || 0;
   const lines = currentLyricsData.lines;
@@ -8274,6 +10358,12 @@ function syncLyricsHighlight(forceScroll) {
   }
 }
 
+function onLyricsTrackChange() {
+  const sheet = $('lyricsSheet');
+  if (!sheet || !sheet.classList.contains('open')) return;
+  renderLyrics();
+}
+
 function openLyricsSheet() {
   if (currentIndex < 0) return;
   renderLyrics();
@@ -8281,10 +10371,13 @@ function openLyricsSheet() {
   $('lyricsSheet').classList.add('open');
   const btn = $('lyricsBtn');
   if (btn) btn.classList.add('on');
+  mountKaraoke();
   hapticFeedback('light');
 }
 
 function closeLyricsSheet() {
+  destroyKaraoke();
+  karaokePending = null;
   $('lyricsScrim').classList.remove('open');
   $('lyricsSheet').classList.remove('open');
   const btn = $('lyricsBtn');
