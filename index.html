@@ -3613,31 +3613,6 @@
     width: 100%;
     pointer-events: none;
   }
-  .karaoke-fog {
-    position: absolute;
-    left: 0;
-    right: 0;
-    pointer-events: none;
-    opacity: 1;
-    transition: opacity 450ms cubic-bezier(0.22, 1, 0.36, 1);
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
-  }
-  .karaoke-fog.off {
-    opacity: 0;
-  }
-  .karaoke-fog-top {
-    top: 0;
-    height: 18%;
-    -webkit-mask-image: linear-gradient(to bottom, black, transparent);
-    mask-image: linear-gradient(to bottom, black, transparent);
-  }
-  .karaoke-fog-bottom {
-    bottom: 0;
-    height: 26%;
-    -webkit-mask-image: linear-gradient(to top, black, transparent);
-    mask-image: linear-gradient(to top, black, transparent);
-  }
 
   /* 7-полосный эквалайзер */
   .eq-sheet {
@@ -8282,11 +8257,8 @@ const LyricsKaraoke = (() => {
         out.push({ text: chunk, startMs: 0, durationMs: 0, background, space: true });
         continue;
       }
-      // «####,» → плашка цензуры + знак препинания отдельным токеном
-      const pieces = [];
-      const glued = /^([#*]{2,})([^\s#*].*)$/.exec(chunk);
-      if (glued) pieces.push(glued[1], glued[2]);
-      else pieces.push(chunk);
+      // Цензура внутри слова: «(****)» → «(» + плашка + «)», «####,» → плашка + «,»
+      const pieces = chunk.split(/([#*]{2,})/).filter((piece) => piece.length > 0);
 
       for (const piece of pieces) {
         const startMs = at(cursor);
@@ -8534,6 +8506,29 @@ const LyricsKaraoke = (() => {
   const BACKGROUND_SCALE = 0.75;
   const SUBTITLE_SCALE = 0.8;
   const SUBTITLE_GAP = 8;
+  const LYRICS_MIN_SIZE = 20;
+  const LYRICS_SIZE_RATIO = 0.06; // 32px при ширине 534px, ~20.6px на узком телефоне
+
+  // Типографика Liner (32px/44.8/20/8), пропорционально ужатая под ширину шторки:
+  // на телефоне строки перестают разваливаться на 5–6 строк.
+  function makeTypography(family, width) {
+    const maxSize = LYRICS_TYPOGRAPHY.size;
+    const size = width > 0
+      ? Math.min(maxSize, Math.max(LYRICS_MIN_SIZE, width * LYRICS_SIZE_RATIO))
+      : maxSize;
+    const k = size / maxSize;
+    const round = (v) => Math.round(v * 100) / 100;
+    return {
+      family,
+      size: round(size),
+      weight: LYRICS_TYPOGRAPHY.weight,
+      lineHeight: round(size * (LYRICS_TYPOGRAPHY.lineHeight / maxSize)),
+      paddingY: round(LYRICS_TYPOGRAPHY.paddingY * k),
+      paddingX: round(LYRICS_TYPOGRAPHY.paddingX * k),
+      sideInset: Math.max(16, Math.round(24 * k)),
+      topInset: Math.round(size),
+    };
+  }
 
   function mainFont(type) {
     return `${type.weight} ${type.size}px ${type.family}`;
@@ -9752,9 +9747,6 @@ const LyricsKaraoke = (() => {
   }
 
   /* ══════════ lyricsScene ══════════ */
-  const SIDE_INSET = 24;
-  const TOP_INSET = 32;
-
   class LyricsScene {
     constructor(ctx, host, onFontsReady) {
       this.ctx = ctx;
@@ -9766,7 +9758,8 @@ const LyricsKaraoke = (() => {
       this.layouts = [];
       this.width = 0;
       this.height = 0;
-      this.typography = Object.assign({}, LYRICS_TYPOGRAPHY, { family: resolveFamily(host) });
+      this.family = resolveFamily(host);
+      this.typography = makeTypography(this.family, 0);
       this.measure = createTextMeasure(ctx);
       this.version = 0;
       this.remeasure = this.remeasure.bind(this);
@@ -9782,8 +9775,8 @@ const LyricsKaraoke = (() => {
       if (document.fonts) document.fonts.removeEventListener('loadingdone', this.remeasure);
     }
     get frame() {
-      const left = SIDE_INSET + this.typography.paddingX;
-      return { left, width: Math.max(1, this.width - left * 2), top: TOP_INSET };
+      const left = this.typography.sideInset + this.typography.paddingX;
+      return { left, width: Math.max(1, this.width - left * 2), top: this.typography.topInset };
     }
     setLyrics(lyrics) {
       const model = buildLines(lyrics);
@@ -9798,7 +9791,10 @@ const LyricsKaraoke = (() => {
       const widthChanged = width !== this.width;
       this.width = width;
       this.height = height;
-      if (widthChanged) this.relayout();
+      if (widthChanged) {
+        this.typography = makeTypography(this.family, width);
+        this.relayout();
+      }
     }
     relayout() {
       this.version += 1;
@@ -10028,15 +10024,12 @@ function mountKaraoke() {
   const stage = pending.stage;
   const canvas = pending.canvas;
   const live = pending.live;
-  const fogTop = pending.fogTop;
-  const fogBottom = pending.fogBottom;
   const source = pending.source;
 
   const clock = LyricsKaraoke.createMediaClock(audio);
-  const renderer = new LyricsKaraoke.LyricsCanvasRenderer(canvas, live, clock, (atTop, atBottom) => {
-    fogTop.classList.toggle('off', atTop);
-    fogBottom.classList.toggle('off', atBottom);
-  });
+  const renderer = new LyricsKaraoke.LyricsCanvasRenderer(canvas, live, clock, () => {});
+  // туман/затемнение по краям выключен — текст не растворяется сверху и снизу
+  renderer.setFogEnabled(false);
 
   // Как в Liner: свежий трек (позиция < 2 c или ещё грузится) стартует прибитым к верху,
   // отпускает его старт воспроизведения (тоже < 2 c) либо 8 секунд.
@@ -10253,16 +10246,9 @@ function renderKaraokeLyrics(container, sheet, data) {
   stage.appendChild(canvas);
   stage.appendChild(live);
 
-  const fogTop = document.createElement('div');
-  fogTop.className = 'karaoke-fog karaoke-fog-top off';
-  const fogBottom = document.createElement('div');
-  fogBottom.className = 'karaoke-fog karaoke-fog-bottom';
-
   container.appendChild(stage);
-  container.appendChild(fogTop);
-  container.appendChild(fogBottom);
 
-  karaokePending = { host: container, stage, canvas, live, fogTop, fogBottom, source };
+  karaokePending = { host: container, stage, canvas, live, source };
   if (sheet && sheet.classList.contains('open')) mountKaraoke();
 }
 
