@@ -3376,5 +3376,31 @@
     "cover": "https://pomf2.lain.la/f/48eky6tp.jpg",
     "duration": 139,
     "id": "1q2danb"
+  },
+  {
+    "title": "индастриал",
+    "artist": "CMH & Crystal F",
+    "artist_image": "https://images.genius.com/cbd55064bc16da55c2f459dc4ea46f65.630x630x1.jpg",
+    "artist_url": "https://genius.com/artists/Cmh",
+    "album": "ЯAPTURE",
+    "year": "2026",
+    "release": "2026-12-18",
+    "featuring": [],
+    "producer": [
+      "spbwaves",
+      "BEATCASTER"
+    ],
+    "writers": [
+      "CMH",
+      "Crystal F",
+      "spbwaves",
+      "BEATCASTER"
+    ],
+    "label": "KOALA MUSIC",
+    "lyrics": "",
+    "src": "https://pomf2.lain.la/f/9l6uzk1q.mp3",
+    "cover": "https://images.genius.com/f6bac51f809dc1d547837abf2b69f7c4.1000x1000x1.png",
+    "duration": 119,
+    "id": "f0r2tz"
   }
 ]
