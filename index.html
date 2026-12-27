@@ -113,47 +113,7 @@
        браузер не пересчитывает остальную страницу */
     contain: strict;
   }
-  /* обёртка для «дыхания» света: трансформ живёт на отдельном слое и НЕ
-     спорит с transform паузы (scale 0.86) на самих картинках — иначе при
-     каждом resume свет прыгал бы без перехода. Слои складываются, стыков нет */
-  .amb-drift {
-    position: absolute;
-    inset: 0;
-  }
-  .ambient img {
-    position: absolute;
-    inset: -45%;
-    width: 190%;
-    height: 190%;
-    object-fit: cover;
-    /* картинка приходит 32×32 — браузер растягивает её билинейно сам,
-       поэтому вместо blur(105px) хватает 16px. Радиус больше 40px заставляет
-       GPU пересчитывать размытие каждый кадр — это и грело телефон */
-    filter: blur(16px) saturate(190%) brightness(0.32);
-    /* яркость живёт в переменной: в библиотеке слой приглушён, а на экране
-       плеера гасится в ноль — фон там рисует только аврора (см. ниже) */
-    opacity: var(--amb-o, 0);
-    transform: scale(1.15) translate3d(0, 0, 0);
-    transition: opacity 700ms var(--ease-out), filter 900ms ease, transform 900ms var(--ease-out);
-    /* will-change не держим постоянно: слой получает подсказку только пока идёт
-       переход (см. .ambient img.is-anim ниже), иначе два полноэкранных слоя
-       висят в памяти GPU даже когда ничего не меняется */
-    backface-visibility: hidden;
-  }
-
-  /* пауза: не выключаем цвет в ноль (saturate(0) выглядит как сломанный плеер) —
-     просто сжимаем радиус света и гасим яркость. Тёплый оттенок трека остаётся */
-  body.paused .ambient img {
-    filter: blur(16px) saturate(150%) brightness(0.28);
-    transform: scale(0.86) translate3d(0, 0, 0);
-  }
-
-  /* ── фон плеера — ТОЛЬКО аврора ──
-     Размытую обложку на экране плеера гасим в ноль: у фона должен быть
-     один источник цвета, иначе «свечение от обложки» спорит с авророй
-     и получается каша (оранжевые волосы заливали экран поверх зелёной
-     авроры). В библиотеке приглушённая обложка остаётся как была */
-  body.player-open .ambient img { opacity: 0; }
+  /* фон библиотеки — только аврора; картинки-подложки удалены */
 
   /* ── дизеринг ──────────────────────────────────────────
      На глубоком чёрном 8-битный градиент разбивается на концентрические
@@ -1207,28 +1167,6 @@
   }
   .mini-btn:active { transform: scale(0.93); }
 
-  /* переключение трека кнопками — только там, где есть мышка:
-     на телефоне листают свайпом, на ПК это неудобно */
-  .mini-skip {
-    display: none;
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
-    border: none;
-    background: none;
-    color: rgba(244, 247, 250, 0.72);
-    place-items: center;
-    border-radius: 50%;
-    flex-shrink: 0;
-    cursor: pointer;
-    transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), color 160ms ease, filter 160ms ease;
-  }
-  .mini-skip:active { transform: scale(0.93); }
-  @media (hover: hover) and (pointer: fine) {
-    .mini-skip { display: grid; }
-  }
-
   .mini-close {
     width: 44px;
     height: 44px;
@@ -1658,28 +1596,28 @@
   .player-body::-webkit-scrollbar { display: none; }
 
   .cover-wrap {
+    --cover-r: var(--r-cover);
     position: relative;
     width: min(84vw, 360px, 40vh, 40dvh);
     aspect-ratio: 1;
     margin: 0 auto;
-    border-radius: var(--r-cover);
-    background: var(--surface);
-    box-shadow: 0 22px 52px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+    border-radius: var(--cover-r);
+    background: transparent;
+    overflow: hidden;
+    isolation: isolate;
     flex-shrink: 1;
     min-height: 160px;
     cursor: zoom-in;
     transform: scale(1) translate3d(0, 0, 0);
     transition: transform 560ms cubic-bezier(0.34, 1.56, 0.64, 1),
-                border-radius 560ms cubic-bezier(0.25, 1, 0.5, 1),
-                box-shadow 560ms cubic-bezier(0.25, 1, 0.5, 1);
+                border-radius 560ms cubic-bezier(0.25, 1, 0.5, 1);
     touch-action: pan-y;
     will-change: auto;   /* подсказка композитору включается только у открытого плеера */
   }
   #scrPlayer.open .cover-wrap { will-change: transform; }
   body.paused .cover-wrap {
+    --cover-r: 28px;
     transform: scale(0.89) translate3d(0, 0, 0);
-    border-radius: 28px;
-    box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
   }
 
   .cover-wrap img {
@@ -1690,7 +1628,12 @@
     object-fit: cover;
     display: block;
     border-radius: inherit;
-    transition: opacity 260ms var(--ease-out);
+    /* clip-path надёжно обрезает и композитные слои при свайпе/скипе:
+       один только overflow+border-radius в WebView иногда оставляет квадратные углы */
+    -webkit-clip-path: inset(0 round var(--cover-r));
+    clip-path: inset(0 round var(--cover-r));
+    transition: opacity 260ms var(--ease-out),
+                clip-path 560ms cubic-bezier(0.25, 1, 0.5, 1);
     backface-visibility: hidden;
   }
   /* два слоя: #cover — новый трек, #coverPrev — уходящий старый.
@@ -1933,40 +1876,6 @@
   }
   .time-bubble.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 
-  .seek-flash {
-    position: absolute;
-    top: 46%;
-    width: 88px;
-    height: 88px;
-    margin-top: -44px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.07);
-    backdrop-filter: blur(2px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    color: #fff;
-    font-size: 11px;   /* было 10.5px */
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.02em;
-    opacity: 0;
-    pointer-events: none;
-    z-index: 6;
-  }
-  .seek-flash.left { left: 6%; }
-  .seek-flash.right { right: 6%; }
-  .seek-flash.left svg { transform: scaleX(-1); }
-  .seek-flash svg { width: 24px; height: 24px; }
-  .seek-flash.show { animation: seekFlash 640ms var(--ease-out); }
-  @keyframes seekFlash {
-    0%   { opacity: 0; transform: scale(0.72); }
-    22%  { opacity: 1; transform: scale(1); }
-    100% { opacity: 0; transform: scale(1.22); }
-  }
-
   .times {
     display: flex;
     justify-content: space-between;
@@ -2078,10 +1987,6 @@
   }
   .stat-line:last-child { border-bottom: none; }
   .stat-line i { font-style: normal; color: var(--sub); font-variant-numeric: tabular-nums; }
-
-  /* история поиска */
-  .search-history { display: none !important; }
-  .search-history .chip { height: 26px; font-size: 11.5px; padding: 0 10px; }
 
   .controls {
     display: flex;
@@ -2694,15 +2599,13 @@
       min-height: 280px;
       aspect-ratio: 1;
       margin: 0;
-      border-radius: 16px;
-      box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+      --cover-r: 16px;
       align-self: center;
       justify-self: center;
     }
     body.paused .cover-wrap {
+      --cover-r: 18px;
       transform: scale(0.93) translate3d(0, 0, 0);
-      border-radius: 18px;
-      box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
     }
 
     .player-side {
@@ -3421,7 +3324,6 @@
     /* бесконечные анимации при 1ms крутились бы как бешеные — гасим совсем.
        Аврора не в списке: WebGL-цикл сам читает prefers-reduced-motion
        и вместо анимации рисует один статичный кадр */
-    .amb-drift,
     .empty-ico,
     .sk-row { animation: none !important; }
     .sk-row { opacity: 0.55; }
@@ -3516,9 +3418,9 @@
   /* ── подсказка направления жеста: кнопка «смотрит» куда поведёт ── */
   #closePlayer svg { transition: transform 150ms var(--ease-out); }
   #closePlayer:active svg { transform: translateY(2.5px); }
-  #nextBtn svg, #miniNext svg, #prevBtn svg, #miniPrev svg { transition: transform 150ms var(--ease-out); }
-  #nextBtn:active svg, #miniNext:active svg { transform: translateX(2px); }
-  #prevBtn:active svg, #miniPrev:active svg { transform: translateX(-2px); }
+  #nextBtn svg, #prevBtn svg { transition: transform 150ms var(--ease-out); }
+  #nextBtn:active svg { transform: translateX(2px); }
+  #prevBtn:active svg { transform: translateX(-2px); }
   .search-clear svg { transition: transform 200ms var(--ease-out); }
   .search-clear:active svg { transform: rotate(90deg); }
 
@@ -3584,7 +3486,7 @@
     /* курсор подсвечивает САМ ЗНАЧОК, а не рисует серую плашку под ним:
        плашка читалась как «у иконок есть фон» — так не делаем.
        brightness трогает только глиф, фон не появляется вовсе */
-    .icon-btn:hover, .mini-btn:hover, .mini-close:hover, .mini-skip:hover,
+    .icon-btn:hover, .mini-btn:hover, .mini-close:hover,
     .btn:not(.btn-play):hover, .search-clear:hover {
       filter: brightness(1.45);
     }
@@ -3598,7 +3500,7 @@
   @media (prefers-reduced-transparency: reduce) {
     .dock, .sheet, .toast, .sort-menu, .timer-menu, .player-more-menu, .ctx-menu, .time-bubble,
     .glass-round-btn, .lyrics-pill, .fav-glass-btn, .artist-bio-wrap, .shuffle-artist-btn,
-    .album-card-fav-badge, .seek-flash {
+    .album-card-fav-badge {
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
     }
@@ -4213,8 +4115,7 @@
   html.perf-lite .shuffle-artist-btn,
   html.perf-lite .album-card-fav-badge,
   html.perf-lite .time-bubble,
-  html.perf-lite .toast,
-  html.perf-lite .seek-flash {
+  html.perf-lite .toast {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
@@ -4237,8 +4138,6 @@
   html.perf-lite .ambient::before { display: none; }
   html.perf-lite .empty-ico { animation: none; }
   html.perf-lite .tabbar-btn.active { animation: none; }
-  html.perf-lite .amb-drift,
-  html.perf-lite .ambient img { will-change: auto; }
 
   /* ══ смена трека / плеера через View Transitions API (если браузер умеет) ══ */
   ::view-transition-old(root),
@@ -4436,7 +4335,7 @@
 </head>
 <body>
 
-<div class="ambient"><div class="amb-drift"><img id="ambA" alt="" decoding="async"><img id="ambB" alt="" decoding="async"></div><canvas class="aurora" id="auroraCanvas" aria-hidden="true"></canvas></div>
+<div class="ambient"><canvas class="aurora" id="auroraCanvas" aria-hidden="true"></canvas></div>
 
 <!-- ══════════ STAGE ══════════ -->
 <div class="stage" id="stage">
@@ -4459,7 +4358,6 @@
         <button class="sort-btn" id="sortBtn">Новые</button>
         <div class="sort-menu" id="sortMenu"></div>
       </div>
-      <div class="search-history" id="searchHistory"></div>
     </div>
 
     <div class="scroll">
@@ -4758,6 +4656,13 @@
         </span>
         <span class="item-badge" id="moreSleepBadge">Выкл</span>
       </button>
+      <button class="player-more-item" id="moreEqBtn">
+        <span class="item-left">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          Эквалайзер
+        </span>
+        <span class="item-badge" id="moreEqBadge">Выкл</span>
+      </button>
       <div class="player-more-divider"></div>
       <button class="player-more-item" id="moreQueueBtn">
         <span class="item-left">
@@ -4838,16 +4743,7 @@
     </div>
     </div>
   </div>
-
-  <!-- вспышки двойного тапа: −10 / +10 секунд -->
-  <div class="seek-flash left" id="seekFlashLeft" aria-hidden="true">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7 7"/><path d="M12 5v14"/><path d="m5 5 7 7-7 7"/></svg>
-    <span>10 с</span>
-  </div>
-  <div class="seek-flash right" id="seekFlashRight" aria-hidden="true">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7 7"/><path d="M12 5v14"/><path d="m5 5 7 7-7 7"/></svg>
-    <span>10 с</span>
-  </div></section>
+</section>
 </div>
 
 
@@ -5139,16 +5035,6 @@ if (tg) {
       tg.onEvent('contentSafeAreaChanged', syncSafeArea);
     }
   } catch (e) {}
-}
-
-/* подтверждение закрытия — только пока играет музыка, иначе бесит */
-let closingLocked = false;
-function lockClosing(on) {
-  // Отключено предупреждение при выходе по требованию пользователя
-  if (tg && tg.disableClosingConfirmation) {
-    try { tg.disableClosingConfirmation(); } catch (e) {}
-  }
-  closingLocked = false;
 }
 
 const tgUser = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || null;
@@ -5461,8 +5347,6 @@ const searchClear = $('searchClear');
 const sleepBtn = $('sleepBtn');
 const timerMenu = $('timerMenu');
 const timeBubble = $('timeBubble');
-const seekFlashL = $('seekFlashLeft');
-const seekFlashR = $('seekFlashRight');
 const ctxMenu = $('ctxMenu');
 
 const scrArtist = $('scrArtist');
@@ -5544,9 +5428,7 @@ function toggleFavoriteAlbum(name, btnEl) {
   if (activeTab === 'fav') renderFav();
   if (activeTab === 'albums') renderAlbums();
 
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.impactOccurred(wasOn ? 'light' : 'medium'); } catch (e) {}
-  }
+  haptic(wasOn ? 'light' : 'medium');
 }
 function syncFavAlbumButtons() {
   const isFav = albumOpenName && favoriteAlbums.has(albumOpenName);
@@ -5593,7 +5475,11 @@ function showFatal(text) {
       el.className = 'fatal';
       document.body.appendChild(el);
     }
-    el.innerHTML = '<b>Ошибка</b>' + String(text || '').slice(0, 220);
+    el.replaceChildren();
+    const b = document.createElement('b');
+    b.textContent = 'Ошибка';
+    el.appendChild(b);
+    el.appendChild(document.createTextNode(String(text || '').slice(0, 220)));
   } catch (e) {}
 }
 
@@ -5648,6 +5534,8 @@ function normalize(t) {
   const src = t.src || t.url || t.audio || '';
   if (!src) return null;
   return {
+    id: String(t.id || '').trim(),
+    old_ids: Array.isArray(t.old_ids) ? t.old_ids.filter(Boolean).map(String) : [],
     title: cleanEnglishTranslit(t.title || 'Без названия'),
     artist: cleanEnglishTranslit(t.artist || 'Неизвестный'),
     album: cleanEnglishTranslit(t.album || 'Сингл') || 'Сингл',
@@ -5891,9 +5779,7 @@ function openPlayer() {
      переходом. Нет API / perf-lite / reduced-motion — обычный слайд. */
   withViewTransition(apply);
   showTgBack(true);
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
-  }
+  haptic('light');
 }
 
 /* полная остановка: трек не играет, мини-плеер убран, позиция забыта */
@@ -5928,7 +5814,7 @@ function stopPlayback() {
   try { localStorage.removeItem(QUEUE_KEY); } catch (e) {}
 
   if (playerOpen) closePlayer();
-  hapticTap();
+  haptic('selection');
 }
 
 function closePlayer() {
@@ -5977,9 +5863,7 @@ function openAlbum(name) {
   scrAlbum.classList.add('open');
   stage.classList.add('pushed');   // библиотека уезжает с лёгким параллаксом
   showTgBack(true);
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.selectionChanged(); } catch (e) {}
-  }
+  haptic('selection');
 }
 
 function closeAlbum() {
@@ -6134,9 +6018,7 @@ function makeRow(index, delay) {
     pressTimer = setTimeout(() => {
       row.classList.remove('pressing');
       suppressRowClick = true;
-      if (tg && tg.HapticFeedback) {
-        try { tg.HapticFeedback.impactOccurred('medium'); } catch (err) {}
-      }
+      haptic('medium');
       openCtxMenu(index, pressX, pressY);
     }, 460);
   });
@@ -6517,9 +6399,7 @@ function openArtist(name) {
   scrArtist.classList.add('open');
   stage.classList.add('pushed');
   showTgBack(true);
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.selectionChanged(); } catch (e) {}
-  }
+  haptic('selection');
 }
 
 function closeArtist() {
@@ -6981,9 +6861,7 @@ tabBtns.forEach((btn) => {
     if (name === 'albums') renderAlbums();
     if (name === 'artists') renderArtists();
 
-    if (tg && tg.HapticFeedback) {
-      try { tg.HapticFeedback.selectionChanged(); } catch (e) {}
-    }
+    haptic('selection');
   });
 });
 
@@ -7019,16 +6897,13 @@ function toggleFavorite(index, btnEl) {
   if (activeTab === 'fav') {
     renderFav();
   } else {
-    document.querySelectorAll('.row').forEach((row) => {
-      const i = Number(row.dataset.index);
+    document.querySelectorAll('.row[data-index="' + index + '"]').forEach((row) => {
       const b = row.querySelector('.row-fav');
-      if (b && tracks[i]) b.classList.toggle('on', favorites.has(keyOf(tracks[i])));
+      if (b) b.classList.toggle('on', !wasOn);
     });
   }
 
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.impactOccurred(wasOn ? 'light' : 'medium'); } catch (e) {}
-  }
+  haptic(wasOn ? 'light' : 'medium');
 }
 
 function syncFavButtons() {
@@ -7039,9 +6914,6 @@ function syncFavButtons() {
 /* ══════════════════════════════════════════════════════════
    Обложка + фон
    ══════════════════════════════════════════════════════════ */
-let ambFront = 0;
-const ambEls = [$('ambA'), $('ambB')];
-
 /* ══════════════════════════════════════════════════════════
    АВРОРА — официальный @kawarp/core@1.3.1 (Apple Music fluid background)
    Динамический импорт ESM без внешних зависимостей.
@@ -7069,6 +6941,7 @@ const aurora = (function () {
   let hasImage = false;
   let hasRealImage = false;
   let pendingAction = null;
+  let appliedScale = null;
 
   function toCssColors(palette) {
     if (!palette || !palette.length) return ['#3b9dff', '#ff82d2', '#78ffe1'];
@@ -7214,10 +7087,35 @@ const aurora = (function () {
     return 1.0;
   }
 
+  /* @kawarp/core@1.3.1 задаёт scale только в конструкторе и не документирует
+     сеттер на лету. Поэтому меняем значение лишь если экземпляр реально
+     поддерживает setScale/поле scale; иначе оставляем стартовое разрешение
+     (пересоздание WebGL-контекста на каждом клике дало бы скачок и утечку).
+     Вызывается только при фактической смене режима perfLite. */
+  function syncScale() {
+    if (!instance) return;
+    const want = auroraScale();
+    if (want === appliedScale) return;
+    try {
+      if (typeof instance.setScale === 'function') {
+        instance.setScale(want);
+        appliedScale = want;
+      } else if (typeof instance.scale === 'number') {
+        instance.scale = want;
+        appliedScale = want;
+      } else {
+        appliedScale = want;
+      }
+    } catch (e) {
+      appliedScale = want;
+    }
+  }
+
   // Инициализация @kawarp/core@1.3.1 со скоростью 2.5
   import('https://cdn.jsdelivr.net/npm/@kawarp/core@1.3.1/dist/index.min.js')
     .then((mod) => {
       const Kawarp = mod.default || mod.Kawarp;
+      appliedScale = auroraScale();
       instance = new Kawarp(canvas, {
         warpIntensity: 1.0,
         blurPasses: 8,
@@ -7227,7 +7125,7 @@ const aurora = (function () {
         tintColor: [0.16, 0.16, 0.24],
         tintIntensity: 0.15,
         dithering: 0.008,
-        scale: auroraScale(),
+        scale: appliedScale,
         highPrecisionOutput: true
       });
       if (pendingAction) {
@@ -7276,7 +7174,7 @@ const aurora = (function () {
     setColors,
     surge() {},
     setLevel(frac) {},
-    sync() { try { checkPlayState(); } catch (e) {} }
+    sync() { try { syncScale(); checkPlayState(); } catch (e) {} }
   };
   window.__aurora = api;
   return api;
@@ -7337,7 +7235,361 @@ function hslToRgb(h, s, l) {
    обложки-коллажи не раскрашивают фон радугой — занавес остаётся
    в цвете трека. Светлоту держим в коридоре: приглушённые обложки
    не превращаются в серые, тёмные — в чёрные */
-const KNOWN_COVER_PALETTES = {"https://images.genius.com/eaf1162509e8a8aad157ff8576daa9fc.1000x1000x1.png": [[185, 32, 45], [155, 69, 56], [74, 12, 18]], "лилия": [[185, 32, 45], [155, 69, 56], [74, 12, 18]], "mayot - лилия": [[185, 32, 45], [155, 69, 56], [74, 12, 18]], "mayot·лилия": [[185, 32, 45], [155, 69, 56], [74, 12, 18]], "https://pomf2.lain.la/f/rkgi4o7h.mp3": [[185, 32, 45], [155, 69, 56], [74, 12, 18]], "https://images.genius.com/a6f54645126b627426e66b7ceeeb0c42.1000x1000x1.png": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "минус текст": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee - минус текст": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee·минус текст": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://pomf2.lain.la/f/r9jepmho.mp3": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "на кассе": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "seemee - на кассе": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee·на кассе": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://pomf2.lain.la/f/ah7bysk8.mp3": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "jax": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee - jax": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee·jax": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://pomf2.lain.la/f/t1y9qbep.mp3": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://images.genius.com/be08d4f1c2880be99f9040aa0e172df1.1000x1000x1.png": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "большие бабки": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano - большие бабки": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano·большие бабки": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://pomf2.lain.la/f/kdn1vbe1.mp3": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://pomf2.lain.la/f/wce3guh9.jpg": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "когда я": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh - когда я": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh·когда я": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "https://pomf2.lain.la/f/r9x3dysc.mp3": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "xddd": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh - xddd": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh·xddd": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "https://pomf2.lain.la/f/0uq1nhxu.mp3": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "https://pomf2.lain.la/f/861vwt9s.jpg": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda - на кассе": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda·на кассе": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "https://pomf2.lain.la/f/zrz6l21f.mp3": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "а может да": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh - а может да": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh·а может да": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "https://pomf2.lain.la/f/zjpmd138.mp3": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "аутбрэйк": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh - аутбрэйк": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh·аутбрэйк": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "https://pomf2.lain.la/f/51ph9nhe.mp3": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "adrenaline": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh - adrenaline": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh·adrenaline": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "https://pomf2.lain.la/f/31xij0m5.mp3": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "битбокс": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee - битбокс": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee·битбокс": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://pomf2.lain.la/f/5z8l97k0.mp3": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "s**** tape": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh - s**** tape": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "cmh·s**** tape": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "https://pomf2.lain.la/f/aqvzh7v5.mp3": [[139, 5, 7], [131, 21, 20], [55, 2, 2]], "кроссики": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee - кроссики": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee·кроссики": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://pomf2.lain.la/f/1ssipuix.mp3": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://images.genius.com/1b14cc4ef940f906ec94b713f785c8fb.1000x1000x1.png": [[110, 70, 57], [116, 113, 82], [44, 28, 22]], "psp-flow": [[110, 70, 57], [116, 113, 82], [44, 28, 22]], "слава кпсс - psp-flow": [[110, 70, 57], [116, 113, 82], [44, 28, 22]], "слава кпсс·psp-flow": [[110, 70, 57], [116, 113, 82], [44, 28, 22]], "https://pomf2.lain.la/f/qmibwga9.mp3": [[110, 70, 57], [116, 113, 82], [44, 28, 22]], "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/be8ea6d661434d299fab8e7dd61355fa.jpg": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "дерьмо": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "mayot - дерьмо": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "mayot·дерьмо": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "https://pomf2.lain.la/f/upi3an1u.mp3": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "https://images.genius.com/e51316fc932db27fc3e8541aa3548592.1000x1000x1.png": [[137, 58, 134], [98, 62, 108], [54, 23, 53]], "телеграм": [[137, 58, 134], [98, 62, 108], [54, 23, 53]], "scally milano - телеграм": [[137, 58, 134], [98, 62, 108], [54, 23, 53]], "scally milano·телеграм": [[137, 58, 134], [98, 62, 108], [54, 23, 53]], "https://pomf2.lain.la/f/vdcswu0q.mp3": [[137, 58, 134], [98, 62, 108], [54, 23, 53]], "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/c6f64127b7c14300b8c99f8deffc3149.jpg": [[58, 74, 37], [97, 28, 33], [23, 29, 14]], "ялрс": [[58, 74, 37], [97, 28, 33], [23, 29, 14]], "soda luv - ялрс": [[58, 74, 37], [97, 28, 33], [23, 29, 14]], "soda luv·ялрс": [[58, 74, 37], [97, 28, 33], [23, 29, 14]], "https://pomf2.lain.la/f/w04sjizm.mp3": [[58, 74, 37], [97, 28, 33], [23, 29, 14]], "https://images.genius.com/e19aecf1aaf2fedc30cafc4256b069d9.1000x1000x1.png": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "биполярный": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "scally milano - биполярный": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "scally milano·биполярный": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://pomf2.lain.la/f/z0nu7sxt.mp3": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/c601efdd906b4e809cb9fa1088ae4c3a.jpg": [[82, 118, 156], [39, 43, 91], [32, 47, 62]], "добро пожаловать": [[82, 118, 156], [39, 43, 91], [32, 47, 62]], "og buda & mayot - добро пожаловать": [[82, 118, 156], [39, 43, 91], [32, 47, 62]], "og buda & mayot·добро пожаловать": [[82, 118, 156], [39, 43, 91], [32, 47, 62]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/6ce982ed203749f8b6938cc22764c9e6.mp3": [[82, 118, 156], [39, 43, 91], [32, 47, 62]], "дабстэп": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. scally milano) - дабстэп": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. scally milano)·дабстэп": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "https://pomf2.lain.la/f/2xji36zq.mp3": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "бэньг бэньг": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "scally milano - бэньг бэньг": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "scally milano·бэньг бэньг": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://pomf2.lain.la/f/424syuh9.mp3": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "дзагоев": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda - дзагоев": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda·дзагоев": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "https://pomf2.lain.la/f/aboyl1yf.mp3": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "подкован": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano - подкован": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano·подкован": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://pomf2.lain.la/f/hhz5wwz4.mp3": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://images.genius.com/6d506d3c2e96922d2cab3a99f7be8974.1000x1000x1.png": [[97, 58, 65], [79, 61, 57], [38, 23, 26]], "vip": [[97, 58, 65], [79, 61, 57], [38, 23, 26]], "unki (ft. bushido zho) - vip": [[97, 58, 65], [79, 61, 57], [38, 23, 26]], "unki (ft. bushido zho)·vip": [[97, 58, 65], [79, 61, 57], [38, 23, 26]], "https://pomf2.lain.la/f/yhffln4s.mp3": [[97, 58, 65], [79, 61, 57], [38, 23, 26]], "hu3ta (vjlink)": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. soda luv) - hu3ta (vjlink)": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. soda luv)·hu3ta (vjlink)": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "https://pomf2.lain.la/f/2gqtkoda.mp3": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "колян": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "scally milano - колян": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "scally milano·колян": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/1324494073dc4693abb51b4ef84a9185.mp3": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://images.genius.com/6baf7ba3c9643051a2fb8ae9ef8dea80.1000x1000x1.png": [[101, 106, 184], [128, 158, 207], [40, 42, 73]], "face id": [[101, 106, 184], [128, 158, 207], [40, 42, 73]], "mayot & seemee (ft. 163onmyneck) - face id": [[101, 106, 184], [128, 158, 207], [40, 42, 73]], "mayot & seemee (ft. 163onmyneck)·face id": [[101, 106, 184], [128, 158, 207], [40, 42, 73]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/8459a8bda34c4e65b0c7d335bb9bcecb.mp3": [[101, 106, 184], [128, 158, 207], [40, 42, 73]], "windows": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee (ft. mayot) - windows": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee (ft. mayot)·windows": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://pomf2.lain.la/f/b4227l8u.mp3": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "скам": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "scally milano - скам": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "scally milano·скам": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://pomf2.lain.la/f/i77twddk.mp3": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://images.genius.com/5f99590171d32af55c9795acccdc9612.1000x1000x1.png": [[72, 122, 39], [121, 158, 52], [28, 48, 15]], "dredd judge": [[72, 122, 39], [121, 158, 52], [28, 48, 15]], "seemee - dredd judge": [[72, 122, 39], [121, 158, 52], [28, 48, 15]], "seemee·dredd judge": [[72, 122, 39], [121, 158, 52], [28, 48, 15]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/65fab6afbc7d4cb2b68639b018d90a19.mp3": [[72, 122, 39], [121, 158, 52], [28, 48, 15]], "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/524225226e3f48f5b45d31218ef88492.jpg": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "инвестор": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "scally milano - инвестор": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "scally milano·инвестор": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/de5a4d1a012849c8aa73d0b63b877770.mp3": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "не виноват": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "scally milano - не виноват": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "scally milano·не виноват": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/32b569d452af41c9a3cbbe40ddce6a79.mp3": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "тюрбан": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "scally milano & uglystephan - тюрбан": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "scally milano & uglystephan·тюрбан": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/0635f4ae2e854ddbb9c7a9a4d162b544.mp3": [[42, 30, 48], [35, 30, 47], [16, 12, 19]], "https://images.genius.com/dc8bab816ca60d34c477eed5f31b2b16.1000x1000x1.png": [[167, 38, 43], [125, 98, 70], [66, 15, 17]], "ля ля ля": [[167, 38, 43], [125, 98, 70], [66, 15, 17]], "стинт - ля ля ля": [[167, 38, 43], [125, 98, 70], [66, 15, 17]], "стинт·ля ля ля": [[167, 38, 43], [125, 98, 70], [66, 15, 17]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/e0fea3f5e8ff48b29b89818fde812841.mp3": [[167, 38, 43], [125, 98, 70], [66, 15, 17]], "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/a9789430f4884b04ad22ee0e22a910f3.jpg": [[100, 38, 29], [71, 21, 24], [40, 15, 11]], "династия": [[100, 38, 29], [71, 21, 24], [40, 15, 11]], "villian & madk1d - династия": [[100, 38, 29], [71, 21, 24], [40, 15, 11]], "villian & madk1d·династия": [[100, 38, 29], [71, 21, 24], [40, 15, 11]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/4051ef8f22a948daa01c15fd0e39f9f2.mp3": [[100, 38, 29], [71, 21, 24], [40, 15, 11]], "big pun": [[101, 106, 184], [128, 158, 207], [40, 42, 73]], "mayot & seemee - big pun": [[101, 106, 184], [128, 158, 207], [40, 42, 73]], "mayot & seemee·big pun": [[101, 106, 184], [128, 158, 207], [40, 42, 73]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/abaffe66da6b49feb1cdf97bf6e9ebfd.mp3": [[101, 106, 184], [128, 158, 207], [40, 42, 73]], "колпак": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "mayot - колпак": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "mayot·колпак": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "https://pomf2.lain.la/f/8a0smspj.mp3": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "https://images.genius.com/df60ffed5e7cf7d05e3b43a244a4f0ff.1000x1000x1.png": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "восап": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "163onmyneck - восап": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "163onmyneck·восап": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/74a2bf16bce3416fac5f13c3a659401f.mp3": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "спиттин": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. mayot) - спиттин": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. mayot)·спиттин": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/505fb567bb41488d968bd27bb8b4dca3.mp3": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "самп": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. bushido zho) - самп": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. bushido zho)·самп": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/b99a8c8c2a4d4b16a9b5e6a7671f2a41.mp3": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "https://images.genius.com/c1481be7cbf1d57842317735600b2c44.1000x1000x1.png": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "fpv flow 2029": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh - fpv flow 2029": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh·fpv flow 2029": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/1b006f34f04247a4bd452a2e9d9e37df.mp3": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "https://images.genius.com/3b29f875a2d725ebc467d9e3c0fc0594.1000x1000x1.png": [[53, 121, 139], [81, 104, 125], [21, 48, 55]], "rave mode": [[53, 121, 139], [81, 104, 125], [21, 48, 55]], "cmh - rave mode": [[53, 121, 139], [81, 104, 125], [21, 48, 55]], "cmh·rave mode": [[53, 121, 139], [81, 104, 125], [21, 48, 55]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/e46874eac8154474af1785b2dede5a22.mp3": [[53, 121, 139], [81, 104, 125], [21, 48, 55]], "https://images.genius.com/734359417981da30b8cdc7d7e10e2457.1000x1000x1.png": [[153, 99, 90], [87, 43, 49], [61, 39, 36]], "skin$": [[153, 99, 90], [87, 43, 49], [61, 39, 36]], "cmh - skin$": [[153, 99, 90], [87, 43, 49], [61, 39, 36]], "cmh·skin$": [[153, 99, 90], [87, 43, 49], [61, 39, 36]], "https://pomf2.lain.la/f/rfm4s76v.mp3": [[153, 99, 90], [87, 43, 49], [61, 39, 36]], "микро": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee (ft. mayot) - микро": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee (ft. mayot)·микро": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://pomf2.lain.la/f/il0gefsu.mp3": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "scally milano & og buda - большие бабки": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano & og buda·большие бабки": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://images.genius.com/61e9eb92c06c7538f59adc523f2c039c.1000x1000x1.png": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "орви": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "baby melo - орви": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "baby melo·орви": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/8a0e4af510e541deab842ef7193deb43.mp3": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "seemee - дерьмо": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee·дерьмо": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/fd9674d674574e8f8d14ec443c1eb5a7.mp3": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://images.genius.com/5327fad05f60d4192af895947c54b54e.1000x1000x1.png": [[109, 137, 15], [127, 130, 49], [43, 54, 6]], "ашан": [[109, 137, 15], [127, 130, 49], [43, 54, 6]], "soda luv - ашан": [[109, 137, 15], [127, 130, 49], [43, 54, 6]], "soda luv·ашан": [[109, 137, 15], [127, 130, 49], [43, 54, 6]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/24e0713853ba440b8b4fa7acf3442c3a.mp3": [[109, 137, 15], [127, 130, 49], [43, 54, 6]], "гоатс милк": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "163onmyneck - гоатс милк": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "163onmyneck·гоатс милк": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/c7745dc58b414a889d8de3c1198da92c.mp3": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "грачи": [[185, 32, 45], [155, 69, 56], [74, 12, 18]], "mayot (ft. og buda) - грачи": [[185, 32, 45], [155, 69, 56], [74, 12, 18]], "mayot (ft. og buda)·грачи": [[185, 32, 45], [155, 69, 56], [74, 12, 18]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/305197bd32994700ae8ce59c3200dfac.mp3": [[185, 32, 45], [155, 69, 56], [74, 12, 18]], "hot wheels": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee (ft. 163onmyneck & scally milano) - hot wheels": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "seemee (ft. 163onmyneck & scally milano)·hot wheels": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/5d5aed668f88455b9a1992c5be6e7618.mp3": [[75, 132, 38], [146, 196, 52], [30, 52, 15]], "https://images.genius.com/cb0f3e324cce2453101c1309ec3ff901.1000x1000x1.png": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "аутсайдэр": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "cmh - аутсайдэр": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "cmh·аутсайдэр": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "https://pomf2.lain.la/f/4co0sbup.mp3": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "реквием2000": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh - реквием2000": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh·реквием2000": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/9ba3591e95114b1f984aeb280dd7d9b3.mp3": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "спрайт": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "cmh - спрайт": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "cmh·спрайт": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/b589cf215d7141cc8732365c57f53578.mp3": [[200, 205, 215], [140, 150, 165], [60, 68, 80]], "https://images.genius.com/7531446c8fc275a286d5819e36f4d1d5.1000x1000x1.png": [[44, 75, 107], [38, 116, 143], [17, 30, 42]], "стикер": [[44, 75, 107], [38, 116, 143], [17, 30, 42]], "cmh & lida - стикер": [[44, 75, 107], [38, 116, 143], [17, 30, 42]], "cmh & lida·стикер": [[44, 75, 107], [38, 116, 143], [17, 30, 42]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/6a49a3ff8a1e480b9a1756dce4d89013.mp3": [[44, 75, 107], [38, 116, 143], [17, 30, 42]], "винрар": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. 163onmyneck) - винрар": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "og buda (ft. 163onmyneck)·винрар": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/03a1269cef9343078c655b612a3e3da3.mp3": [[90, 66, 60], [150, 124, 98], [36, 26, 24]], "фагаю": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "mayot - фагаю": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "mayot·фагаю": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/6e425795ec864e10adf82c0145bc9e56.mp3": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "https://images.genius.com/b929bdd1ba79cdea4c4c30ed53877eb5.1000x1000x1.png": [[70, 34, 82], [44, 33, 73], [28, 13, 32]], "следующий": [[70, 34, 82], [44, 33, 73], [28, 13, 32]], "og buda - следующий": [[70, 34, 82], [44, 33, 73], [28, 13, 32]], "og buda·следующий": [[70, 34, 82], [44, 33, 73], [28, 13, 32]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/cf59ae29592c4c949155d39ecf5f19bb.mp3": [[70, 34, 82], [44, 33, 73], [28, 13, 32]], "https://images.genius.com/663619c33497033b1398a709c4d1eb14.1000x1000x1.png": [[55, 135, 210], [30, 95, 170], [15, 45, 90]], "штанги": [[55, 135, 210], [30, 95, 170], [15, 45, 90]], "pretty scream & seemee - штанги": [[55, 135, 210], [30, 95, 170], [15, 45, 90]], "pretty scream & seemee·штанги": [[55, 135, 210], [30, 95, 170], [15, 45, 90]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/77e219301b2a4563a4d2d15b1d33fe28.mp3": [[55, 135, 210], [30, 95, 170], [15, 45, 90]], "чайка": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh & пошлая молли - чайка": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh & пошлая молли·чайка": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "https://pomf2.lain.la/f/96e4e6cp.mp3": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "даяизсибири": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh - даяизсибири": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh·даяизсибири": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "https://pomf2.lain.la/f/8oq06p8d.mp3": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "все группи попадают в рай": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh - все группи попадают в рай": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "cmh·все группи попадают в рай": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "https://pomf2.lain.la/f/356r7ut3.mp3": [[43, 63, 90], [168, 96, 84], [17, 25, 36]], "https://images.genius.com/1932d8ea8a964db81269e0857821807d.1000x1000x1.png": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "dirrt": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "big baby tape & kizaru - dirrt": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "big baby tape & kizaru·dirrt": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/ba08e2c70d794950a76339681d076ff0.mp3": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "накипь": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "mayot - накипь": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "mayot·накипь": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/99c15e2bb9de4e0ab5f343bd3ce6c777.mp3": [[44, 112, 48], [76, 53, 120], [17, 44, 19]], "по пятам": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano - по пятам": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano·по пятам": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://pomf2.lain.la/f/rzy6xtbu.mp3": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://images.genius.com/9a17ee0480a3623dfef7f154e6b83dc9.1000x1000x1.png": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "днями и ночами": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "bushido zho, scally milano & полка - днями и ночами": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "bushido zho, scally milano & полка·днями и ночами": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/e1582689014b43969f8b936ab61ac0d2.mp3": [[130, 140, 155], [75, 82, 95], [35, 40, 50]], "недоволен": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano - недоволен": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano·недоволен": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/27eace875d914d83a815d0d1e4671ef2.mp3": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "glo": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano - glo": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "scally milano·glo": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/f4fb5decf97148d1a674afd99d67e3fe.mp3": [[34, 32, 110], [34, 25, 71], [13, 12, 44]], "https://pomf2.lain.la/f/qll7kw3u.jpg": [[180, 190, 205], [90, 100, 115], [35, 42, 52]], "фит с алишером (feat with alisher)": [[180, 190, 205], [90, 100, 115], [35, 42, 52]], "morgenshtern & kizary - фит с алишером (feat with alisher)": [[180, 190, 205], [90, 100, 115], [35, 42, 52]], "morgenshtern & kizary·фит с алишером (feat with alisher)": [[180, 190, 205], [90, 100, 115], [35, 42, 52]], "https://pomf2.lain.la/f/b7nu4thp.mp3": [[180, 190, 205], [90, 100, 115], [35, 42, 52]], "https://images.genius.com/76efc6476e004e0ce262f74f8b0ad2d5.1000x1000x1.png": [[24, 48, 140], [35, 75, 180], [15, 25, 75]], "101 причина": [[24, 48, 140], [35, 75, 180], [15, 25, 75]], "villian & og buda - 101 причина": [[24, 48, 140], [35, 75, 180], [15, 25, 75]], "villian & og buda·101 причина": [[24, 48, 140], [35, 75, 180], [15, 25, 75]], "https://pomf2.lain.la/f/u010ow87.mp3": [[24, 48, 140], [35, 75, 180], [15, 25, 75]], "https://pomf2.lain.la/f/u655aeeo.jpg": [[195, 210, 45], [160, 180, 35], [55, 65, 15]], "влияние (influence)": [[195, 210, 45], [160, 180, 35], [55, 65, 15]], "mayot - влияние (influence)": [[195, 210, 45], [160, 180, 35], [55, 65, 15]], "mayot·влияние (influence)": [[195, 210, 45], [160, 180, 35], [55, 65, 15]], "https://pomf2.lain.la/f/ohxtb9t8.mp3": [[195, 210, 45], [160, 180, 35], [55, 65, 15]], "https://pomf2.lain.la/f/48eky6tp.jpg": [[215, 50, 175], [140, 40, 150], [60, 20, 70]], "g-shokk": [[215, 50, 175], [140, 40, 150], [60, 20, 70]], "soda luv (ft. og buda) - g-shokk": [[215, 50, 175], [140, 40, 150], [60, 20, 70]], "soda luv (ft. og buda)·g-shokk": [[215, 50, 175], [140, 40, 150], [60, 20, 70]], "https://pomf2.lain.la/f/j2z5xord.mp3": [[215, 50, 175], [140, 40, 150], [60, 20, 70]]};
+/* 29 уникальных палитр вместо сотен дублей: ключи ссылаются на общий массив */
+const COVER_PALETTES = [
+  [[185, 32, 45], [155, 69, 56], [74, 12, 18]],
+  [[75, 132, 38], [146, 196, 52], [30, 52, 15]],
+  [[90, 66, 60], [150, 124, 98], [36, 26, 24]],
+  [[34, 32, 110], [34, 25, 71], [13, 12, 44]],
+  [[139, 5, 7], [131, 21, 20], [55, 2, 2]],
+  [[110, 70, 57], [116, 113, 82], [44, 28, 22]],
+  [[44, 112, 48], [76, 53, 120], [17, 44, 19]],
+  [[137, 58, 134], [98, 62, 108], [54, 23, 53]],
+  [[58, 74, 37], [97, 28, 33], [23, 29, 14]],
+  [[130, 140, 155], [75, 82, 95], [35, 40, 50]],
+  [[82, 118, 156], [39, 43, 91], [32, 47, 62]],
+  [[97, 58, 65], [79, 61, 57], [38, 23, 26]],
+  [[101, 106, 184], [128, 158, 207], [40, 42, 73]],
+  [[72, 122, 39], [121, 158, 52], [28, 48, 15]],
+  [[42, 30, 48], [35, 30, 47], [16, 12, 19]],
+  [[167, 38, 43], [125, 98, 70], [66, 15, 17]],
+  [[100, 38, 29], [71, 21, 24], [40, 15, 11]],
+  [[200, 205, 215], [140, 150, 165], [60, 68, 80]],
+  [[43, 63, 90], [168, 96, 84], [17, 25, 36]],
+  [[53, 121, 139], [81, 104, 125], [21, 48, 55]],
+  [[153, 99, 90], [87, 43, 49], [61, 39, 36]],
+  [[109, 137, 15], [127, 130, 49], [43, 54, 6]],
+  [[44, 75, 107], [38, 116, 143], [17, 30, 42]],
+  [[70, 34, 82], [44, 33, 73], [28, 13, 32]],
+  [[55, 135, 210], [30, 95, 170], [15, 45, 90]],
+  [[180, 190, 205], [90, 100, 115], [35, 42, 52]],
+  [[24, 48, 140], [35, 75, 180], [15, 25, 75]],
+  [[195, 210, 45], [160, 180, 35], [55, 65, 15]],
+  [[215, 50, 175], [140, 40, 150], [60, 20, 70]]
+];
+const KNOWN_COVER_PALETTES = {
+  "https://images.genius.com/eaf1162509e8a8aad157ff8576daa9fc.1000x1000x1.png": COVER_PALETTES[0],
+  "лилия": COVER_PALETTES[0],
+  "mayot - лилия": COVER_PALETTES[0],
+  "mayot·лилия": COVER_PALETTES[0],
+  "https://pomf2.lain.la/f/rkgi4o7h.mp3": COVER_PALETTES[0],
+  "https://images.genius.com/a6f54645126b627426e66b7ceeeb0c42.1000x1000x1.png": COVER_PALETTES[1],
+  "минус текст": COVER_PALETTES[1],
+  "seemee - минус текст": COVER_PALETTES[1],
+  "seemee·минус текст": COVER_PALETTES[1],
+  "https://pomf2.lain.la/f/r9jepmho.mp3": COVER_PALETTES[1],
+  "на кассе": COVER_PALETTES[2],
+  "seemee - на кассе": COVER_PALETTES[1],
+  "seemee·на кассе": COVER_PALETTES[1],
+  "https://pomf2.lain.la/f/ah7bysk8.mp3": COVER_PALETTES[1],
+  "jax": COVER_PALETTES[1],
+  "seemee - jax": COVER_PALETTES[1],
+  "seemee·jax": COVER_PALETTES[1],
+  "https://pomf2.lain.la/f/t1y9qbep.mp3": COVER_PALETTES[1],
+  "https://images.genius.com/be08d4f1c2880be99f9040aa0e172df1.1000x1000x1.png": COVER_PALETTES[3],
+  "большие бабки": COVER_PALETTES[3],
+  "scally milano - большие бабки": COVER_PALETTES[3],
+  "scally milano·большие бабки": COVER_PALETTES[3],
+  "https://pomf2.lain.la/f/kdn1vbe1.mp3": COVER_PALETTES[3],
+  "https://pomf2.lain.la/f/wce3guh9.jpg": COVER_PALETTES[4],
+  "когда я": COVER_PALETTES[4],
+  "cmh - когда я": COVER_PALETTES[4],
+  "cmh·когда я": COVER_PALETTES[4],
+  "https://pomf2.lain.la/f/r9x3dysc.mp3": COVER_PALETTES[4],
+  "xddd": COVER_PALETTES[4],
+  "cmh - xddd": COVER_PALETTES[4],
+  "cmh·xddd": COVER_PALETTES[4],
+  "https://pomf2.lain.la/f/0uq1nhxu.mp3": COVER_PALETTES[4],
+  "https://pomf2.lain.la/f/861vwt9s.jpg": COVER_PALETTES[2],
+  "og buda - на кассе": COVER_PALETTES[2],
+  "og buda·на кассе": COVER_PALETTES[2],
+  "https://pomf2.lain.la/f/zrz6l21f.mp3": COVER_PALETTES[2],
+  "а может да": COVER_PALETTES[4],
+  "cmh - а может да": COVER_PALETTES[4],
+  "cmh·а может да": COVER_PALETTES[4],
+  "https://pomf2.lain.la/f/zjpmd138.mp3": COVER_PALETTES[4],
+  "аутбрэйк": COVER_PALETTES[4],
+  "cmh - аутбрэйк": COVER_PALETTES[4],
+  "cmh·аутбрэйк": COVER_PALETTES[4],
+  "https://pomf2.lain.la/f/51ph9nhe.mp3": COVER_PALETTES[4],
+  "adrenaline": COVER_PALETTES[4],
+  "cmh - adrenaline": COVER_PALETTES[4],
+  "cmh·adrenaline": COVER_PALETTES[4],
+  "https://pomf2.lain.la/f/31xij0m5.mp3": COVER_PALETTES[4],
+  "битбокс": COVER_PALETTES[1],
+  "seemee - битбокс": COVER_PALETTES[1],
+  "seemee·битбокс": COVER_PALETTES[1],
+  "https://pomf2.lain.la/f/5z8l97k0.mp3": COVER_PALETTES[1],
+  "s**** tape": COVER_PALETTES[4],
+  "cmh - s**** tape": COVER_PALETTES[4],
+  "cmh·s**** tape": COVER_PALETTES[4],
+  "https://pomf2.lain.la/f/aqvzh7v5.mp3": COVER_PALETTES[4],
+  "кроссики": COVER_PALETTES[1],
+  "seemee - кроссики": COVER_PALETTES[1],
+  "seemee·кроссики": COVER_PALETTES[1],
+  "https://pomf2.lain.la/f/1ssipuix.mp3": COVER_PALETTES[1],
+  "https://images.genius.com/1b14cc4ef940f906ec94b713f785c8fb.1000x1000x1.png": COVER_PALETTES[5],
+  "psp-flow": COVER_PALETTES[5],
+  "слава кпсс - psp-flow": COVER_PALETTES[5],
+  "слава кпсс·psp-flow": COVER_PALETTES[5],
+  "https://pomf2.lain.la/f/qmibwga9.mp3": COVER_PALETTES[5],
+  "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/be8ea6d661434d299fab8e7dd61355fa.jpg": COVER_PALETTES[6],
+  "дерьмо": COVER_PALETTES[1],
+  "mayot - дерьмо": COVER_PALETTES[6],
+  "mayot·дерьмо": COVER_PALETTES[6],
+  "https://pomf2.lain.la/f/upi3an1u.mp3": COVER_PALETTES[6],
+  "https://images.genius.com/e51316fc932db27fc3e8541aa3548592.1000x1000x1.png": COVER_PALETTES[7],
+  "телеграм": COVER_PALETTES[7],
+  "scally milano - телеграм": COVER_PALETTES[7],
+  "scally milano·телеграм": COVER_PALETTES[7],
+  "https://pomf2.lain.la/f/vdcswu0q.mp3": COVER_PALETTES[7],
+  "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/c6f64127b7c14300b8c99f8deffc3149.jpg": COVER_PALETTES[8],
+  "ялрс": COVER_PALETTES[8],
+  "soda luv - ялрс": COVER_PALETTES[8],
+  "soda luv·ялрс": COVER_PALETTES[8],
+  "https://pomf2.lain.la/f/w04sjizm.mp3": COVER_PALETTES[8],
+  "https://images.genius.com/e19aecf1aaf2fedc30cafc4256b069d9.1000x1000x1.png": COVER_PALETTES[9],
+  "биполярный": COVER_PALETTES[9],
+  "scally milano - биполярный": COVER_PALETTES[9],
+  "scally milano·биполярный": COVER_PALETTES[9],
+  "https://pomf2.lain.la/f/z0nu7sxt.mp3": COVER_PALETTES[9],
+  "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/c601efdd906b4e809cb9fa1088ae4c3a.jpg": COVER_PALETTES[10],
+  "добро пожаловать": COVER_PALETTES[10],
+  "og buda & mayot - добро пожаловать": COVER_PALETTES[10],
+  "og buda & mayot·добро пожаловать": COVER_PALETTES[10],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/6ce982ed203749f8b6938cc22764c9e6.mp3": COVER_PALETTES[10],
+  "дабстэп": COVER_PALETTES[2],
+  "og buda (ft. scally milano) - дабстэп": COVER_PALETTES[2],
+  "og buda (ft. scally milano)·дабстэп": COVER_PALETTES[2],
+  "https://pomf2.lain.la/f/2xji36zq.mp3": COVER_PALETTES[2],
+  "бэньг бэньг": COVER_PALETTES[9],
+  "scally milano - бэньг бэньг": COVER_PALETTES[9],
+  "scally milano·бэньг бэньг": COVER_PALETTES[9],
+  "https://pomf2.lain.la/f/424syuh9.mp3": COVER_PALETTES[9],
+  "дзагоев": COVER_PALETTES[2],
+  "og buda - дзагоев": COVER_PALETTES[2],
+  "og buda·дзагоев": COVER_PALETTES[2],
+  "https://pomf2.lain.la/f/aboyl1yf.mp3": COVER_PALETTES[2],
+  "подкован": COVER_PALETTES[3],
+  "scally milano - подкован": COVER_PALETTES[3],
+  "scally milano·подкован": COVER_PALETTES[3],
+  "https://pomf2.lain.la/f/hhz5wwz4.mp3": COVER_PALETTES[3],
+  "https://images.genius.com/6d506d3c2e96922d2cab3a99f7be8974.1000x1000x1.png": COVER_PALETTES[11],
+  "vip": COVER_PALETTES[11],
+  "unki (ft. bushido zho) - vip": COVER_PALETTES[11],
+  "unki (ft. bushido zho)·vip": COVER_PALETTES[11],
+  "https://pomf2.lain.la/f/yhffln4s.mp3": COVER_PALETTES[11],
+  "hu3ta (vjlink)": COVER_PALETTES[2],
+  "og buda (ft. soda luv) - hu3ta (vjlink)": COVER_PALETTES[2],
+  "og buda (ft. soda luv)·hu3ta (vjlink)": COVER_PALETTES[2],
+  "https://pomf2.lain.la/f/2gqtkoda.mp3": COVER_PALETTES[2],
+  "колян": COVER_PALETTES[9],
+  "scally milano - колян": COVER_PALETTES[9],
+  "scally milano·колян": COVER_PALETTES[9],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/1324494073dc4693abb51b4ef84a9185.mp3": COVER_PALETTES[9],
+  "https://images.genius.com/6baf7ba3c9643051a2fb8ae9ef8dea80.1000x1000x1.png": COVER_PALETTES[12],
+  "face id": COVER_PALETTES[12],
+  "mayot & seemee (ft. 163onmyneck) - face id": COVER_PALETTES[12],
+  "mayot & seemee (ft. 163onmyneck)·face id": COVER_PALETTES[12],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/8459a8bda34c4e65b0c7d335bb9bcecb.mp3": COVER_PALETTES[12],
+  "windows": COVER_PALETTES[1],
+  "seemee (ft. mayot) - windows": COVER_PALETTES[1],
+  "seemee (ft. mayot)·windows": COVER_PALETTES[1],
+  "https://pomf2.lain.la/f/b4227l8u.mp3": COVER_PALETTES[1],
+  "скам": COVER_PALETTES[9],
+  "scally milano - скам": COVER_PALETTES[9],
+  "scally milano·скам": COVER_PALETTES[9],
+  "https://pomf2.lain.la/f/i77twddk.mp3": COVER_PALETTES[9],
+  "https://images.genius.com/5f99590171d32af55c9795acccdc9612.1000x1000x1.png": COVER_PALETTES[13],
+  "dredd judge": COVER_PALETTES[13],
+  "seemee - dredd judge": COVER_PALETTES[13],
+  "seemee·dredd judge": COVER_PALETTES[13],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/65fab6afbc7d4cb2b68639b018d90a19.mp3": COVER_PALETTES[13],
+  "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/524225226e3f48f5b45d31218ef88492.jpg": COVER_PALETTES[14],
+  "инвестор": COVER_PALETTES[14],
+  "scally milano - инвестор": COVER_PALETTES[14],
+  "scally milano·инвестор": COVER_PALETTES[14],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/de5a4d1a012849c8aa73d0b63b877770.mp3": COVER_PALETTES[14],
+  "не виноват": COVER_PALETTES[14],
+  "scally milano - не виноват": COVER_PALETTES[14],
+  "scally milano·не виноват": COVER_PALETTES[14],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/32b569d452af41c9a3cbbe40ddce6a79.mp3": COVER_PALETTES[14],
+  "тюрбан": COVER_PALETTES[14],
+  "scally milano & uglystephan - тюрбан": COVER_PALETTES[14],
+  "scally milano & uglystephan·тюрбан": COVER_PALETTES[14],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/0635f4ae2e854ddbb9c7a9a4d162b544.mp3": COVER_PALETTES[14],
+  "https://images.genius.com/dc8bab816ca60d34c477eed5f31b2b16.1000x1000x1.png": COVER_PALETTES[15],
+  "ля ля ля": COVER_PALETTES[15],
+  "стинт - ля ля ля": COVER_PALETTES[15],
+  "стинт·ля ля ля": COVER_PALETTES[15],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/e0fea3f5e8ff48b29b89818fde812841.mp3": COVER_PALETTES[15],
+  "https://huggingface.co/datasets/Justik4/JT-music-audio/resolve/main/audio/a9789430f4884b04ad22ee0e22a910f3.jpg": COVER_PALETTES[16],
+  "династия": COVER_PALETTES[16],
+  "villian & madk1d - династия": COVER_PALETTES[16],
+  "villian & madk1d·династия": COVER_PALETTES[16],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/4051ef8f22a948daa01c15fd0e39f9f2.mp3": COVER_PALETTES[16],
+  "big pun": COVER_PALETTES[12],
+  "mayot & seemee - big pun": COVER_PALETTES[12],
+  "mayot & seemee·big pun": COVER_PALETTES[12],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/abaffe66da6b49feb1cdf97bf6e9ebfd.mp3": COVER_PALETTES[12],
+  "колпак": COVER_PALETTES[6],
+  "mayot - колпак": COVER_PALETTES[6],
+  "mayot·колпак": COVER_PALETTES[6],
+  "https://pomf2.lain.la/f/8a0smspj.mp3": COVER_PALETTES[6],
+  "https://images.genius.com/df60ffed5e7cf7d05e3b43a244a4f0ff.1000x1000x1.png": COVER_PALETTES[17],
+  "восап": COVER_PALETTES[17],
+  "163onmyneck - восап": COVER_PALETTES[17],
+  "163onmyneck·восап": COVER_PALETTES[17],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/74a2bf16bce3416fac5f13c3a659401f.mp3": COVER_PALETTES[17],
+  "спиттин": COVER_PALETTES[2],
+  "og buda (ft. mayot) - спиттин": COVER_PALETTES[2],
+  "og buda (ft. mayot)·спиттин": COVER_PALETTES[2],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/505fb567bb41488d968bd27bb8b4dca3.mp3": COVER_PALETTES[2],
+  "самп": COVER_PALETTES[2],
+  "og buda (ft. bushido zho) - самп": COVER_PALETTES[2],
+  "og buda (ft. bushido zho)·самп": COVER_PALETTES[2],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/b99a8c8c2a4d4b16a9b5e6a7671f2a41.mp3": COVER_PALETTES[2],
+  "https://images.genius.com/c1481be7cbf1d57842317735600b2c44.1000x1000x1.png": COVER_PALETTES[18],
+  "fpv flow 2029": COVER_PALETTES[18],
+  "cmh - fpv flow 2029": COVER_PALETTES[18],
+  "cmh·fpv flow 2029": COVER_PALETTES[18],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/1b006f34f04247a4bd452a2e9d9e37df.mp3": COVER_PALETTES[18],
+  "https://images.genius.com/3b29f875a2d725ebc467d9e3c0fc0594.1000x1000x1.png": COVER_PALETTES[19],
+  "rave mode": COVER_PALETTES[19],
+  "cmh - rave mode": COVER_PALETTES[19],
+  "cmh·rave mode": COVER_PALETTES[19],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/e46874eac8154474af1785b2dede5a22.mp3": COVER_PALETTES[19],
+  "https://images.genius.com/734359417981da30b8cdc7d7e10e2457.1000x1000x1.png": COVER_PALETTES[20],
+  "skin$": COVER_PALETTES[20],
+  "cmh - skin$": COVER_PALETTES[20],
+  "cmh·skin$": COVER_PALETTES[20],
+  "https://pomf2.lain.la/f/rfm4s76v.mp3": COVER_PALETTES[20],
+  "микро": COVER_PALETTES[1],
+  "seemee (ft. mayot) - микро": COVER_PALETTES[1],
+  "seemee (ft. mayot)·микро": COVER_PALETTES[1],
+  "https://pomf2.lain.la/f/il0gefsu.mp3": COVER_PALETTES[1],
+  "scally milano & og buda - большие бабки": COVER_PALETTES[3],
+  "scally milano & og buda·большие бабки": COVER_PALETTES[3],
+  "https://images.genius.com/61e9eb92c06c7538f59adc523f2c039c.1000x1000x1.png": COVER_PALETTES[9],
+  "орви": COVER_PALETTES[9],
+  "baby melo - орви": COVER_PALETTES[9],
+  "baby melo·орви": COVER_PALETTES[9],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/8a0e4af510e541deab842ef7193deb43.mp3": COVER_PALETTES[9],
+  "seemee - дерьмо": COVER_PALETTES[1],
+  "seemee·дерьмо": COVER_PALETTES[1],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/fd9674d674574e8f8d14ec443c1eb5a7.mp3": COVER_PALETTES[1],
+  "https://images.genius.com/5327fad05f60d4192af895947c54b54e.1000x1000x1.png": COVER_PALETTES[21],
+  "ашан": COVER_PALETTES[21],
+  "soda luv - ашан": COVER_PALETTES[21],
+  "soda luv·ашан": COVER_PALETTES[21],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/24e0713853ba440b8b4fa7acf3442c3a.mp3": COVER_PALETTES[21],
+  "гоатс милк": COVER_PALETTES[17],
+  "163onmyneck - гоатс милк": COVER_PALETTES[17],
+  "163onmyneck·гоатс милк": COVER_PALETTES[17],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/c7745dc58b414a889d8de3c1198da92c.mp3": COVER_PALETTES[17],
+  "грачи": COVER_PALETTES[0],
+  "mayot (ft. og buda) - грачи": COVER_PALETTES[0],
+  "mayot (ft. og buda)·грачи": COVER_PALETTES[0],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/305197bd32994700ae8ce59c3200dfac.mp3": COVER_PALETTES[0],
+  "hot wheels": COVER_PALETTES[1],
+  "seemee (ft. 163onmyneck & scally milano) - hot wheels": COVER_PALETTES[1],
+  "seemee (ft. 163onmyneck & scally milano)·hot wheels": COVER_PALETTES[1],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/5d5aed668f88455b9a1992c5be6e7618.mp3": COVER_PALETTES[1],
+  "https://images.genius.com/cb0f3e324cce2453101c1309ec3ff901.1000x1000x1.png": COVER_PALETTES[17],
+  "аутсайдэр": COVER_PALETTES[17],
+  "cmh - аутсайдэр": COVER_PALETTES[17],
+  "cmh·аутсайдэр": COVER_PALETTES[17],
+  "https://pomf2.lain.la/f/4co0sbup.mp3": COVER_PALETTES[17],
+  "реквием2000": COVER_PALETTES[18],
+  "cmh - реквием2000": COVER_PALETTES[18],
+  "cmh·реквием2000": COVER_PALETTES[18],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/9ba3591e95114b1f984aeb280dd7d9b3.mp3": COVER_PALETTES[18],
+  "спрайт": COVER_PALETTES[17],
+  "cmh - спрайт": COVER_PALETTES[17],
+  "cmh·спрайт": COVER_PALETTES[17],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/b589cf215d7141cc8732365c57f53578.mp3": COVER_PALETTES[17],
+  "https://images.genius.com/7531446c8fc275a286d5819e36f4d1d5.1000x1000x1.png": COVER_PALETTES[22],
+  "стикер": COVER_PALETTES[22],
+  "cmh & lida - стикер": COVER_PALETTES[22],
+  "cmh & lida·стикер": COVER_PALETTES[22],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/6a49a3ff8a1e480b9a1756dce4d89013.mp3": COVER_PALETTES[22],
+  "винрар": COVER_PALETTES[2],
+  "og buda (ft. 163onmyneck) - винрар": COVER_PALETTES[2],
+  "og buda (ft. 163onmyneck)·винрар": COVER_PALETTES[2],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/03a1269cef9343078c655b612a3e3da3.mp3": COVER_PALETTES[2],
+  "фагаю": COVER_PALETTES[6],
+  "mayot - фагаю": COVER_PALETTES[6],
+  "mayot·фагаю": COVER_PALETTES[6],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/6e425795ec864e10adf82c0145bc9e56.mp3": COVER_PALETTES[6],
+  "https://images.genius.com/b929bdd1ba79cdea4c4c30ed53877eb5.1000x1000x1.png": COVER_PALETTES[23],
+  "следующий": COVER_PALETTES[23],
+  "og buda - следующий": COVER_PALETTES[23],
+  "og buda·следующий": COVER_PALETTES[23],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/cf59ae29592c4c949155d39ecf5f19bb.mp3": COVER_PALETTES[23],
+  "https://images.genius.com/663619c33497033b1398a709c4d1eb14.1000x1000x1.png": COVER_PALETTES[24],
+  "штанги": COVER_PALETTES[24],
+  "pretty scream & seemee - штанги": COVER_PALETTES[24],
+  "pretty scream & seemee·штанги": COVER_PALETTES[24],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/77e219301b2a4563a4d2d15b1d33fe28.mp3": COVER_PALETTES[24],
+  "чайка": COVER_PALETTES[18],
+  "cmh & пошлая молли - чайка": COVER_PALETTES[18],
+  "cmh & пошлая молли·чайка": COVER_PALETTES[18],
+  "https://pomf2.lain.la/f/96e4e6cp.mp3": COVER_PALETTES[18],
+  "даяизсибири": COVER_PALETTES[18],
+  "cmh - даяизсибири": COVER_PALETTES[18],
+  "cmh·даяизсибири": COVER_PALETTES[18],
+  "https://pomf2.lain.la/f/8oq06p8d.mp3": COVER_PALETTES[18],
+  "все группи попадают в рай": COVER_PALETTES[18],
+  "cmh - все группи попадают в рай": COVER_PALETTES[18],
+  "cmh·все группи попадают в рай": COVER_PALETTES[18],
+  "https://pomf2.lain.la/f/356r7ut3.mp3": COVER_PALETTES[18],
+  "https://images.genius.com/1932d8ea8a964db81269e0857821807d.1000x1000x1.png": COVER_PALETTES[9],
+  "dirrt": COVER_PALETTES[9],
+  "big baby tape & kizaru - dirrt": COVER_PALETTES[9],
+  "big baby tape & kizaru·dirrt": COVER_PALETTES[9],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/ba08e2c70d794950a76339681d076ff0.mp3": COVER_PALETTES[9],
+  "накипь": COVER_PALETTES[6],
+  "mayot - накипь": COVER_PALETTES[6],
+  "mayot·накипь": COVER_PALETTES[6],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/99c15e2bb9de4e0ab5f343bd3ce6c777.mp3": COVER_PALETTES[6],
+  "по пятам": COVER_PALETTES[3],
+  "scally milano - по пятам": COVER_PALETTES[3],
+  "scally milano·по пятам": COVER_PALETTES[3],
+  "https://pomf2.lain.la/f/rzy6xtbu.mp3": COVER_PALETTES[3],
+  "https://images.genius.com/9a17ee0480a3623dfef7f154e6b83dc9.1000x1000x1.png": COVER_PALETTES[9],
+  "днями и ночами": COVER_PALETTES[9],
+  "bushido zho, scally milano & полка - днями и ночами": COVER_PALETTES[9],
+  "bushido zho, scally milano & полка·днями и ночами": COVER_PALETTES[9],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/e1582689014b43969f8b936ab61ac0d2.mp3": COVER_PALETTES[9],
+  "недоволен": COVER_PALETTES[3],
+  "scally milano - недоволен": COVER_PALETTES[3],
+  "scally milano·недоволен": COVER_PALETTES[3],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/27eace875d914d83a815d0d1e4671ef2.mp3": COVER_PALETTES[3],
+  "glo": COVER_PALETTES[3],
+  "scally milano - glo": COVER_PALETTES[3],
+  "scally milano·glo": COVER_PALETTES[3],
+  "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/f4fb5decf97148d1a674afd99d67e3fe.mp3": COVER_PALETTES[3],
+  "https://pomf2.lain.la/f/qll7kw3u.jpg": COVER_PALETTES[25],
+  "фит с алишером (feat with alisher)": COVER_PALETTES[25],
+  "morgenshtern & kizary - фит с алишером (feat with alisher)": COVER_PALETTES[25],
+  "morgenshtern & kizary·фит с алишером (feat with alisher)": COVER_PALETTES[25],
+  "https://pomf2.lain.la/f/b7nu4thp.mp3": COVER_PALETTES[25],
+  "https://images.genius.com/76efc6476e004e0ce262f74f8b0ad2d5.1000x1000x1.png": COVER_PALETTES[26],
+  "101 причина": COVER_PALETTES[26],
+  "villian & og buda - 101 причина": COVER_PALETTES[26],
+  "villian & og buda·101 причина": COVER_PALETTES[26],
+  "https://pomf2.lain.la/f/u010ow87.mp3": COVER_PALETTES[26],
+  "https://pomf2.lain.la/f/u655aeeo.jpg": COVER_PALETTES[27],
+  "влияние (influence)": COVER_PALETTES[27],
+  "mayot - влияние (influence)": COVER_PALETTES[27],
+  "mayot·влияние (influence)": COVER_PALETTES[27],
+  "https://pomf2.lain.la/f/ohxtb9t8.mp3": COVER_PALETTES[27],
+  "https://pomf2.lain.la/f/48eky6tp.jpg": COVER_PALETTES[28],
+  "g-shokk": COVER_PALETTES[28],
+  "soda luv (ft. og buda) - g-shokk": COVER_PALETTES[28],
+  "soda luv (ft. og buda)·g-shokk": COVER_PALETTES[28],
+  "https://pomf2.lain.la/f/j2z5xord.mp3": COVER_PALETTES[28]
+};
 
 function getKnownPalette(src, track) {
   if (src && KNOWN_COVER_PALETTES[src]) return KNOWN_COVER_PALETTES[src];
@@ -7412,11 +7664,6 @@ function fallbackPalette(t) {
     hslToRgb(h2, 0.68, 0.5),
     hslToRgb((h1 + h2) / 2, 0.6, 0.47)
   ];
-}
-
-function getFallbackCanvas(src, track) {
-  const pal = getKnownPalette(src, track) || fallbackPalette(track);
-  return makeGradientCanvas(pal);
 }
 
 /* разбираем уже загруженную картинку (она CORS-чистая, поэтому читается) */
@@ -7570,7 +7817,14 @@ function touchCoverCache(key, entry) {
     const oldestKey = coverBlobCache.keys().next().value;
     const oldestEntry = coverBlobCache.get(oldestKey);
     if (oldestEntry && oldestEntry.objectUrl) {
-      try { URL.revokeObjectURL(oldestEntry.objectUrl); } catch (e) {}
+      // не отзываем blob-URL, который прямо сейчас показан в плеере/мини-плеере,
+      // иначе обложка мигнёт битой иконкой
+      const inUse = (coverEl && coverEl.src === oldestEntry.objectUrl) ||
+        (miniCover && miniCover.src === oldestEntry.objectUrl) ||
+        (coverPrevEl && coverPrevEl.src === oldestEntry.objectUrl);
+      if (!inUse) {
+        try { URL.revokeObjectURL(oldestEntry.objectUrl); } catch (e) {}
+      }
     }
     coverBlobCache.delete(oldestKey);
   }
@@ -7823,8 +8077,8 @@ async function applyCoverEntry(entry, src, track, gen) {
   if (!palette) {
     const pre = getKnownPalette(src, track);
     if (pre) {
-      palette = pre[0];
-      alts = pre.slice(1);
+      palette = pre;
+      alts = null;
     } else {
       try {
         const res = readCover(tempImg);
@@ -7851,13 +8105,13 @@ async function applyCoverEntry(entry, src, track, gen) {
   if (entry.blob && typeof aurora.loadBlob === 'function') {
     aurora.loadBlob(entry.blob).catch(() => {
       if (gen === coverGen) {
-        aurora.loadGradient(palette ? [palette].concat(alts || []) : getFallbackPalette(src, track));
+        aurora.loadGradient(palette || getFallbackPalette(src, track));
       }
     });
   } else {
     aurora.loadImage(objectUrl).catch(() => {
       if (gen === coverGen) {
-        aurora.loadGradient(palette ? [palette].concat(alts || []) : getFallbackPalette(src, track));
+        aurora.loadGradient(palette || getFallbackPalette(src, track));
       }
     });
   }
@@ -7882,15 +8136,15 @@ function applyDirectFallback(src, track, gen) {
     if (!palette) {
       const pre = getKnownPalette(src, track);
       if (pre) {
-        palette = pre[0];
-        alts = pre.slice(1);
+        palette = pre;
+        alts = null;
       }
     }
     if (palette) setPalette(palette[0], palette[1], palette[2], alts);
     else resetPalette();
     setAmbient(tiny || src, palette, alts);
     aurora.loadImage(src).catch(() => {
-      if (gen === coverGen) aurora.loadGradient(palette ? [palette].concat(alts || []) : getFallbackPalette(src, track));
+      if (gen === coverGen) aurora.loadGradient(palette || getFallbackPalette(src, track));
     });
   };
   tempImg.onerror = () => {
@@ -7965,39 +8219,17 @@ function setMarquee(el, content, opts) {
   if (!out) build();
 }
 
-/* ══ воспроизведение ══
-   Без резких пульсаций и вспышек: ровный, спокойный фон */
-function pulseMesh() {}
-
-/* ══ переход при скипе трека ══
-   Палитра плавно перетекает в цвета нового трека без скачков яркости */
-function mergeGlow() {}
-
 /* ══════════════════════════════════════════════════════════
-   Плавное затухание звука
-   Резкий обрыв на паузе даёт щелчок — гасим громкость за 170 мс
+   Пауза и смена трека (без фейкового затухания)
    ══════════════════════════════════════════════════════════ */
-let fadeRaf = 0;
-let switching = false;
-
-function fadeTo(target, ms, done) {
-  cancelAnimationFrame(fadeRaf);
-  audio.volume = target;
-  if (done) done();
-}
-
 function pauseWithFade() {
   if (audio.paused) return;
-  cancelAnimationFrame(fadeRaf);
   setPlayingUI(false);
   audio.pause();
   audio.volume = volume;
 }
 
-/* смена трека: сначала тихо, потом меняем — без «щёлк» в тишину */
 function switchWithFade(fn) {
-  cancelAnimationFrame(fadeRaf);
-  switching = false;
   fn();
 }
 
@@ -8195,13 +8427,10 @@ function executePlay() {
     }
   }
 
-  cancelAnimationFrame(fadeRaf);
-  switching = false;
   audio.volume = volume;
 
   const p = audio.play();
   const ok = () => {
-    pulseMesh();
     setPlayingUI(true);
   };
   const fail = () => {
@@ -8254,9 +8483,7 @@ function togglePlay() {
     return;
   }
   if (audio.paused) play(); else pauseWithFade();
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
-  }
+  haptic('light');
 }
 
 function nextTrack(auto) {
@@ -8304,7 +8531,6 @@ function setPlayingUI(isPlaying) {
   playBtn.classList.toggle('playing', isPlaying);
   miniPlay.classList.toggle('playing', isPlaying);
   document.body.classList.toggle('paused', !isPlaying);
-  lockClosing(isPlaying);
 
   /* импульс: кольцо у play + упругая «отдача» кнопок при смене состояния */
   if (isPlaying && !wasPlaying) {
@@ -8329,10 +8555,21 @@ function setPlayingUI(isPlaying) {
   }
 }
 
+let lastPlayingIndex = -1;
 function syncPlayingRow() {
-  document.querySelectorAll('.row').forEach((row) => {
-    row.classList.toggle('playing', Number(row.dataset.index) === currentIndex);
-  });
+  const prev = lastPlayingIndex;
+  const curr = currentIndex;
+  if (prev >= 0 && prev !== curr) {
+    document.querySelectorAll('.row[data-index="' + prev + '"]').forEach((row) => {
+      row.classList.remove('playing');
+    });
+  }
+  if (curr >= 0) {
+    document.querySelectorAll('.row[data-index="' + curr + '"]').forEach((row) => {
+      row.classList.add('playing');
+    });
+  }
+  lastPlayingIndex = curr;
 }
 
 function updateMediaSession(t) {
@@ -8386,7 +8623,6 @@ function paintVolume() {
 }
 
 function applyVolume() {
-  cancelAnimationFrame(fadeRaf);   // пользователь крутит громкость — затухание отменяем
   audio.volume = volume;
   audio.muted = volume <= 0.001;
   paintVolume();
@@ -8798,7 +9034,7 @@ function reorderQueue(from, to) {
   queue.splice(base + to, 0, item);
   saveQueue();          // новый порядок переживёт перезапуск
   openQueue();
-  hapticTap();
+  haptic('selection');
 }
 
 function enableQueueDrag() {
@@ -8931,25 +9167,27 @@ let pendingSeek = null;
 let lastStateSave = 0;
 
 let settings = { remember: true, next: true, motion: false, engine: false, offline: true,
-                 glow: true, glowLevel: 40, beatSync: false, crossfade: 0,
+                 glow: true, glowLevel: 40,
                  perfLite: false,
                  eqEnabled: false, eqPreset: 'flat', eqBands: [0, 0, 0, 0, 0, 0, 0] };
 
 
 /* ══════════════════════════════════════════════════════════
-   Haptic Feedback (расширенный)
+   Haptic Feedback — единая точка входа
+   type: 'light' | 'medium' | 'heavy' | 'selection' | 'success' | 'warning' | 'error'
    ══════════════════════════════════════════════════════════ */
-function hapticFeedback(type = 'light') {
+function haptic(type = 'light') {
   try {
     const wa = window.Telegram && window.Telegram.WebApp;
     if (wa && wa.HapticFeedback) {
       if (type === 'selection') wa.HapticFeedback.selectionChanged();
+      else if (type === 'success' || type === 'warning' || type === 'error') wa.HapticFeedback.notificationOccurred(type);
       else wa.HapticFeedback.impactOccurred(type);
       return;
     }
   } catch (e) {}
   if (navigator.vibrate) {
-    try { navigator.vibrate(type === 'medium' ? 14 : 7); } catch (e) {}
+    try { navigator.vibrate(type === 'medium' || type === 'heavy' ? 14 : 7); } catch (e) {}
   }
 }
 
@@ -9024,25 +9262,12 @@ function applyEqGains() {
   if (playerEqBtn) playerEqBtn.classList.toggle('on', isEnabled);
   const eqToggle = $('eqToggle');
   if (eqToggle) eqToggle.classList.toggle('on', isEnabled);
+  if (typeof syncMoreMenuBadges === 'function') syncMoreMenuBadges();
   if (!eqNodes.length) return;
   eqNodes.forEach((node, i) => {
     const val = settings.eqBands[i] || 0;
     node.gain.value = isEnabled ? val : 0;
   });
-}
-
-function getBassEnergy() {
-  if (!settings.beatSync || audio.paused) return 0;
-  if (analyserNode) {
-    const data = new Uint8Array(16);
-    analyserNode.getByteFrequencyData(data);
-    const bass = (data[1] + data[2] + data[3]) / (3 * 255);
-    if (bass > 0.04) return bass;
-  }
-  // Ритмическая волна 124 BPM (~0.484 сек на удар)
-  const t = audio.currentTime || 0;
-  const pulse = Math.pow(Math.max(0, Math.sin(t * Math.PI * 4.13)), 4);
-  return pulse * 0.42;
 }
 
 function updateEqSliderFill(input, v) {
@@ -9143,7 +9368,7 @@ function setEqPreset(presetKey) {
   saveSettings();
   buildEqUI();
   bounceEq();               // ползунки упруго «подпрыгивают» под новый пресет
-  hapticFeedback('selection');
+  haptic('selection');
 }
 
 function toggleEq(forceState) {
@@ -9154,7 +9379,7 @@ function toggleEq(forceState) {
     saveSettings();
     applyEqGains();
     updateEqChips();
-    hapticFeedback('light');
+    haptic('light');
     return;
   }
 
@@ -9167,7 +9392,7 @@ function toggleEq(forceState) {
     if (audioCtx && audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
     }
-    hapticFeedback('light');
+    haptic('light');
     return;
   }
 
@@ -9183,7 +9408,7 @@ function toggleEq(forceState) {
     saveSettings();
     applyEqGains();
     updateEqChips();
-    hapticFeedback('light');
+    haptic('light');
     return;
   }
 
@@ -9211,7 +9436,7 @@ function toggleEq(forceState) {
     applyEqGains();
     updateEqChips();
     if (wasPlaying) audio.play().catch(() => {});
-    hapticFeedback('light');
+    haptic('light');
   };
 
   const onError = () => {
@@ -9256,7 +9481,7 @@ function openEqSheet() {
   if (body) body.scrollTop = 0;
   $('eqScrim').classList.add('open');
   setSheetState(sheet, true);
-  hapticFeedback('light');
+  haptic('light');
 }
 
 function closeEqSheet() {
@@ -9291,20 +9516,6 @@ function loadLyrics(track) {
   } catch (e) {
     return track.lyrics || '';
   }
-}
-
-function saveTrackLyrics(track, text) {
-  if (!track) return;
-  const key = getLyricsKey(track);
-  const legacyKey = getLegacyLyricsKey(track);
-  try {
-    if (!text || !text.trim()) {
-      localStorage.removeItem(key);
-      if (legacyKey && legacyKey !== key) localStorage.removeItem(legacyKey);
-    } else {
-      localStorage.setItem(key, text.trim());
-    }
-  } catch (e) {}
 }
 
 function parseLyrics(rawText) {
@@ -11226,7 +11437,7 @@ function mountKaraoke() {
     releasePin();
     audio.currentTime = startMs / 1000;
     if (audio.paused) play();
-    hapticFeedback('light');
+    haptic('light');
     followAgain();
   };
 
@@ -11511,7 +11722,7 @@ function openLyricsSheet() {
   const btn = $('lyricsBtn');
   if (btn) btn.classList.add('on');
   mountKaraoke();
-  hapticFeedback('light');
+  haptic('light');
 }
 
 function closeLyricsSheet() {
@@ -11525,76 +11736,14 @@ function closeLyricsSheet() {
 
 
 
-/* ══════════════════════════════════════════════════════════
-   Горячие клавиши для десктопа
-   ══════════════════════════════════════════════════════════ */
-window.addEventListener('keydown', (e) => {
-  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName) || e.target.isContentEditable) return;
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-
-  switch (e.code) {
-    case 'Space':
-      e.preventDefault();
-      togglePlay();
-      hapticFeedback('light');
-      break;
-    case 'ArrowLeft':
-      e.preventDefault();
-      seekBy(-5);
-      hapticFeedback('selection');
-      break;
-    case 'ArrowRight':
-      e.preventDefault();
-      seekBy(5);
-      hapticFeedback('selection');
-      break;
-    case 'ArrowUp':
-      e.preventDefault();
-      setVolume(Math.min(1, volume + 0.05));
-      paintVolume();
-      hapticFeedback('selection');
-      break;
-    case 'ArrowDown':
-      e.preventDefault();
-      setVolume(Math.max(0, volume - 0.05));
-      paintVolume();
-      hapticFeedback('selection');
-      break;
-    case 'KeyJ':
-    case 'KeyN':
-      e.preventDefault();
-      nextTrack();
-      hapticFeedback('light');
-      break;
-    case 'KeyK':
-    case 'KeyP':
-      e.preventDefault();
-      prevTrack();
-      hapticFeedback('light');
-      break;
-    case 'KeyL':
-      e.preventDefault();
-      if (currentIndex >= 0 && tracks[currentIndex]) {
-        toggleFav(tracks[currentIndex]);
-        hapticFeedback('medium');
-      }
-      break;
-    case 'KeyM':
-      e.preventDefault();
-      toggleMute();
-      hapticFeedback('light');
-      break;
-  }
-});
-
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
     if (s && typeof s === 'object') settings = Object.assign(settings, s);
   } catch (e) {}
-  settings.crossfade = 0;
-  settings.beatSync = false;
-  try { localStorage.removeItem(SEARCH_KEY); } catch (e) {}
+  // вырезанные фичи не должны возвращаться из старых сохранённых настроек
+  delete settings.crossfade;
+  delete settings.beatSync;
 }
 
 function saveSettings() {
@@ -11865,12 +12014,6 @@ function paintSettings() {
     ' · v' + APP_VERSION, { dur: 200 });
 }
 
-function hapticTap() {
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.selectionChanged(); } catch (e) {}
-  }
-}
-
 function openSettings() {
   paintSettings();
   parkSettings.open();
@@ -11879,9 +12022,7 @@ function openSettings() {
   showTgBack(true);
   if (engine) engine.pulse('settings');
 
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.selectionChanged(); } catch (e) {}
-  }
+  haptic('selection');
 }
 
 function closeSettings() {
@@ -11905,7 +12046,7 @@ document.querySelectorAll('#scrSettings .switch').forEach((sw) => {
     settings[key] = !settings[key];
     sw.classList.toggle('on', settings[key]);
     saveSettings();
-    hapticTap();
+    haptic('selection');
 
     if (key === 'remember' && !settings[key]) clearState();
     if (key === 'motion') applyListMotion(settings[key]);
@@ -11920,10 +12061,7 @@ document.querySelectorAll('#scrSettings .switch').forEach((sw) => {
     if (key === 'glow') applyGlow(settings.glow);
     if (key === 'perfLite') {
       applyPerfMode();
-      if (window.__aurora) {
-        // смена режима могла измениться на лету — пересчитываем прозрачность
-        syncAurora();
-      }
+      syncAurora();
     }
   });
 });
@@ -11942,9 +12080,7 @@ $('settingsBack').addEventListener('click', closeSettings);
 $('resetState').addEventListener('click', () => {
   clearState();
   pendingSeek = null;
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
-  }
+  haptic('success');
 });
 
 $('clearCache').addEventListener('click', async () => {
@@ -11960,7 +12096,7 @@ $('clearCache').addEventListener('click', async () => {
     await Promise.all(keys.map((k) => caches.delete(k)));
   } catch (e) {}
 
-  hapticTap();
+  haptic('selection');
 
   const label = $('clearCache').querySelector('.set-label');
   const original = label.textContent;
@@ -11974,9 +12110,7 @@ $('clearCache').addEventListener('click', async () => {
 
 $('clearFavs').addEventListener('click', async () => {
   if (!favorites.size) {
-    if (tg && tg.HapticFeedback) {
-      try { tg.HapticFeedback.notificationOccurred('warning'); } catch (e) {}
-    }
+    haptic('warning');
     return;
   }
 
@@ -11991,9 +12125,7 @@ $('clearFavs').addEventListener('click', async () => {
   renderAllPanels();
   if (activeTab === 'fav') renderFav();
 
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
-  }
+  haptic('success');
 });
 
 /* ══════════════════════════════════════════════════════════
@@ -12039,7 +12171,7 @@ if (playerMoreBtn && playerMoreMenu) {
       if (tm) tm.classList.remove('open');
       playerMoreMenu.classList.add('open');
     }
-    hapticFeedback('selection');
+    haptic('selection');
   });
 
   $('moreEqBtn')?.addEventListener('click', () => {
@@ -12052,7 +12184,7 @@ if (playerMoreBtn && playerMoreMenu) {
     saveSpeed();
     paintSpeed();
     syncMoreMenuBadges();
-    hapticFeedback('selection');
+    haptic('selection');
   });
 
   $('moreSleepBtn')?.addEventListener('click', (e) => {
@@ -12066,7 +12198,7 @@ if (playerMoreBtn && playerMoreMenu) {
         buildSleepMenu();
         tm.classList.add('open');
       }
-      hapticFeedback('light');
+      haptic('light');
     }
   });
 
@@ -12141,7 +12273,7 @@ function buildSortMenu() {
       renderActive();
       resyncQueue();      // «следующий» должен идти по новому порядку
       saveState(true);
-      hapticTap();
+      haptic('selection');
     });
 
     sortMenu.appendChild(b);
@@ -12158,9 +12290,7 @@ sortBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   buildSortMenu();
   sortMenu.classList.toggle('open');
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.selectionChanged(); } catch (e) {}
-  }
+  haptic('selection');
 });
 
 /* сохраняем позицию, когда уходим со страницы */
@@ -12187,6 +12317,10 @@ document.addEventListener('visibilitychange', () => {
     scrArtist.classList.remove('open');
     parkArtist.close(0);
   }
+  if (!scrSettings.classList.contains('open')) {
+    scrSettings.classList.remove('open');
+    parkSettings.close(0);
+  }
   if (albumOpenName === null && artistOpenName === null && !scrSettings.classList.contains('open')) {
     stage.classList.remove('pushed');
   }
@@ -12197,22 +12331,6 @@ mini.addEventListener('click', (e) => {
   if (performance.now() - miniSwipedAt < SWIPE_GUARD_MS) return;
   openPlayer();
 });
-
-const mPrev = $('miniPrev');
-if (mPrev) {
-  mPrev.addEventListener('click', (e) => {
-    e.stopPropagation();
-    miniSwipe(-1);
-  });
-}
-
-const mNext = $('miniNext');
-if (mNext) {
-  mNext.addEventListener('click', (e) => {
-    e.stopPropagation();
-    miniSwipe(1);
-  });
-}
 
 $('miniClose').addEventListener('click', (e) => {
   e.stopPropagation();
@@ -12226,11 +12344,9 @@ miniPlay.addEventListener('click', (e) => {
 
 playBtn.addEventListener('click', togglePlay);
 nextBtn.addEventListener('click', () => {
-  mergeGlow();               // волна-переход: палитра тает в цвета нового трека
   nextTrack(false);
 });
 prevBtn.addEventListener('click', () => {
-  mergeGlow();
   prevTrack();
 });
 
@@ -12242,9 +12358,7 @@ shuffleBtn.addEventListener('click', () => {
   shuffle = !shuffle;
   shuffleBtn.classList.toggle('on', shuffle);
   buildQueue(currentIndex >= 0 ? currentIndex : 0);
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.selectionChanged(); } catch (e) {}
-  }
+  haptic('selection');
 });
 
 repeatBtn.addEventListener('click', () => {
@@ -12279,9 +12393,7 @@ repeatBtn.addEventListener('click', () => {
     }
   }
 
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.selectionChanged(); } catch (e) {}
-  }
+  haptic('selection');
 });
 
 audio.addEventListener('play', () => {
@@ -12323,16 +12435,38 @@ audio.addEventListener('loadedmetadata', () => {
 });
 
 audio.addEventListener('timeupdate', () => {
-  if (!audio.duration || !isFinite(audio.duration)) return;
-  const p = (audio.currentTime / audio.duration) * 100;
-  miniFill.style.width = p + '%';
+  // 1. Прогресс-бар, мини-прогресс и сохранение позиции
+  if (audio.duration && isFinite(audio.duration)) {
+    const p = (audio.currentTime / audio.duration) * 100;
+    miniFill.style.width = p + '%';
 
-  // пока тянем ползунок — не перебиваем его позицию
-  if (!scrub.classList.contains('dragging')) {
-    elasticScrub.timePaint(p / 100);
-    tCur.textContent = fmt(audio.currentTime);
+    // пока тянем ползунок — не перебиваем его позицию
+    if (!scrub.classList.contains('dragging')) {
+      elasticScrub.timePaint(p / 100);
+      tCur.textContent = fmt(audio.currentTime);
+    }
+    saveState(false);
   }
-  saveState(false);
+
+  // 2. Учёт прослушиваний
+  const t = audio.currentTime;
+  const delta = t - lastAudioTime;
+  lastAudioTime = t;
+  if (!audio.paused && delta > 0 && delta < 2) countSeconds(delta);
+
+  const now = Date.now();
+  if (statsDirty && now - lastStatsSave > 5000) {
+    lastStatsSave = now;
+    saveMyStats();
+  }
+
+  // 3. Подсветка строк текста — только когда шторка открыта и это не караоке
+  const ls = $('lyricsSheet');
+  if (ls && ls.classList.contains('open') &&
+      currentLyricsData && currentLyricsData.hasTimestamps &&
+      !karaoke && !karaokePending) {
+    syncLyricsHighlight(false);
+  }
 });
 
 audio.addEventListener('ended', () => {
@@ -12620,7 +12754,7 @@ function playList(indices) {
 
   loadTrack(queue[0]);
   play();
-  hapticTap();
+  haptic('selection');
 }
 
 const slugOf = (t) => encodeURIComponent((t.artist || '') + ' — ' + (t.title || ''));
@@ -12747,6 +12881,12 @@ async function shareTrack(t) {
    (тот же самый хэш считается в боте)
    ══════════════════════════════════════════════════════════ */
 function trackIdOf(t) {
+  if (t && t.id) return String(t.id).trim();
+  return legacyTrackIdOf(t);
+}
+
+/* прежний id — хэш от ссылки на аудио; нужен для старых ссылок из постов */
+function legacyTrackIdOf(t) {
   let h = 0;
   const str = String((t && t.src) || '');
   for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
@@ -12764,7 +12904,11 @@ function indexFromStartParam() {
 
   if (!id) return -1;
 
-  return tracks.findIndex((t) => trackIdOf(t) === id);
+  return tracks.findIndex((t) => (
+    trackIdOf(t) === id ||
+    (Array.isArray(t.old_ids) && t.old_ids.includes(id)) ||
+    legacyTrackIdOf(t) === id
+  ));
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -12944,7 +13088,7 @@ $('speedBtn').addEventListener('click', () => {
   speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
   try { localStorage.setItem(SPEED_KEY, String(speed)); } catch (e) {}
   paintSpeed();
-  hapticTap();
+  haptic('selection');
 });
 
 /* ══════════════════════════════════════════════════════════
@@ -13116,46 +13260,13 @@ function openStats() {
 $('openStats').addEventListener('click', openStats);
 
 /* ══════════════════════════════════════════════════════════
-   История поиска
-   ══════════════════════════════════════════════════════════ */
-const SEARCH_KEY = 'jt_search_v1';
-let searchHistory = [];
-
-function loadSearchHistory() {
-  try { localStorage.removeItem(SEARCH_KEY); } catch (e) {}
-  searchHistory = [];
-  return [];
-}
-
-function pushSearch(q) {
-  q = (q || '').trim();
-  if (q.length < 2) return;
-  loadSearchHistory();
-  searchHistory = [q, ...searchHistory.filter((x) => x !== q)].slice(0, 6);
-  try { localStorage.setItem(SEARCH_KEY, JSON.stringify(searchHistory)); } catch (e) {}
-}
-
-function renderSearchHistory() {
-  const box = $('searchHistory');
-  if (box) box.style.display = 'none';
-}
-
-searchInput.addEventListener('focus', renderSearchHistory);
-searchInput.addEventListener('click', renderSearchHistory);
-searchInput.addEventListener('blur', () => {
-  setTimeout(renderSearchHistory, 120);
-});
-
-/* ══════════════════════════════════════════════════════════
    Клавиатура
    ══════════════════════════════════════════════════════════ */
 function seekBy(delta) {
   if (currentIndex < 0 || !isFinite(audio.duration)) return;
   const target = Math.max(0, Math.min(audio.duration, audio.currentTime + delta));
   audio.currentTime = target;
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.selectionChanged(); } catch (e) {}
-  }
+  haptic('selection');
 }
 
 function nudgeVolume(delta) {
@@ -13172,47 +13283,73 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-  switch (e.key) {
-    case ' ':
-      e.preventDefault();
-      togglePlay();
-      break;
-    case 'ArrowRight':
-      e.preventDefault();
-      seekBy(5);
-      break;
-    case 'ArrowLeft':
-      e.preventDefault();
-      seekBy(-5);
-      break;
-    case 'ArrowUp':
-      e.preventDefault();
-      nudgeVolume(0.05);
-      break;
-    case 'ArrowDown':
-      e.preventDefault();
-      nudgeVolume(-0.05);
-      break;
-    case 'm':
-    case 'M':
-    case 'ь':
-      muteBtn.click();
-      break;
-    case '/':
-      e.preventDefault();
-      searchInput.focus();
-      break;
-    case 'Escape':
-      if (typeof $('lyricsSheet') !== 'undefined' && $('lyricsSheet') && $('lyricsSheet').classList.contains('open')) closeLyricsSheet();
-      else if ($('eqSheet') && $('eqSheet').classList.contains('open')) closeEqSheet();
-      else if (infoSheet.classList.contains('open')) closeInfo();
-      else if (coverFull.classList.contains('open')) coverFull.classList.remove('open');
-      else if (playerOpen) closePlayer();
-      else if (albumOpenName !== null) closeAlbum();
-      else if (scrSettings.classList.contains('open')) closeSettings();
-      break;
-    default:
-      break;
+  const key = e.key;
+  const code = e.code || '';
+
+  if (code === 'Space' || key === ' ') {
+    e.preventDefault();
+    togglePlay();
+    return;
+  }
+  if (key === 'ArrowRight') {
+    e.preventDefault();
+    seekBy(5);
+    return;
+  }
+  if (key === 'ArrowLeft') {
+    e.preventDefault();
+    seekBy(-5);
+    return;
+  }
+  if (key === 'ArrowUp') {
+    e.preventDefault();
+    nudgeVolume(0.05);
+    haptic('selection');
+    return;
+  }
+  if (key === 'ArrowDown') {
+    e.preventDefault();
+    nudgeVolume(-0.05);
+    haptic('selection');
+    return;
+  }
+  if (code === 'KeyJ' || code === 'KeyN') {
+    e.preventDefault();
+    nextTrack(false);
+    haptic('light');
+    return;
+  }
+  if (code === 'KeyK' || code === 'KeyP') {
+    e.preventDefault();
+    prevTrack();
+    haptic('light');
+    return;
+  }
+  if (code === 'KeyL') {
+    e.preventDefault();
+    if (currentIndex >= 0) toggleFavorite(currentIndex, null);
+    return;
+  }
+  if (code === 'KeyM' || key === 'm' || key === 'M' || key === 'ь' || key === 'Ь') {
+    e.preventDefault();
+    muteBtn.click();
+    haptic('light');
+    return;
+  }
+  if (key === '/') {
+    e.preventDefault();
+    searchInput.focus();
+    return;
+  }
+  if (key === 'Escape') {
+    if ($('lyricsSheet') && $('lyricsSheet').classList.contains('open')) closeLyricsSheet();
+    else if ($('eqSheet') && $('eqSheet').classList.contains('open')) closeEqSheet();
+    else if (infoSheet && infoSheet.classList.contains('open')) closeInfo();
+    else if (coverFull && coverFull.classList.contains('open')) coverFull.classList.remove('open');
+    else if (playerOpen) closePlayer();
+    else if (scrArtist.classList.contains('open')) closeArtist();
+    else if (albumOpenName !== null) closeAlbum();
+    else if (scrSettings.classList.contains('open')) closeSettings();
   }
 });
 
@@ -13226,20 +13363,6 @@ audio.addEventListener('playing', () => {
   countPlay();
   lastAudioTime = audio.currentTime;
   cacheUpcoming();
-});
-
-audio.addEventListener('timeupdate', () => {
-  const t = audio.currentTime;
-  const delta = t - lastAudioTime;
-  lastAudioTime = t;
-
-  if (!audio.paused && delta > 0 && delta < 2) countSeconds(delta);
-
-  const now = Date.now();
-  if (statsDirty && now - lastStatsSave > 5000) {
-    lastStatsSave = now;
-    saveMyStats();
-  }
 });
 
 audio.addEventListener('pause', () => { if (statsDirty) saveMyStats(); });
@@ -13271,9 +13394,8 @@ searchClear.addEventListener('click', () => {
   syncSearchClear();
   renderActive();
   resyncQueue();
-  renderSearchHistory();
   searchInput.focus();
-  hapticTap();
+  haptic('selection');
 });
 
 /* ══════════════════════════════════════════════════════════
@@ -13303,9 +13425,7 @@ function fireSleepTimer() {
   sleepTimerId = 0;
   sleepBtn.classList.remove('on');
   pauseWithFade();
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
-  }
+  haptic('success');
   toast('Таймер сна: выключаю музыку');
 }
 
@@ -13330,7 +13450,7 @@ function setSleepMode(mode) {
 
   sleepBtn.classList.toggle('on', sleepMode !== 'off');
   timerMenu.classList.remove('open');
-  hapticTap();
+  haptic('selection');
 }
 
 function buildSleepMenu() {
@@ -13365,7 +13485,7 @@ sleepBtn.addEventListener('click', (e) => {
   }
   buildSleepMenu();
   timerMenu.classList.add('open');
-  hapticTap();
+  haptic('selection');
 });
 
 document.addEventListener('click', (e) => {
@@ -13374,9 +13494,6 @@ document.addEventListener('click', (e) => {
     timerMenu.classList.remove('open');
   }
 });
-
-/* Двойной тап отключен по требованию */
-function flashSeek(side) {}
 
 /* ══════════════════════════════════════════════════════════
    Свайп по обложке / мини-плееру — переключение трека
@@ -13396,12 +13513,7 @@ function swipeTrack(dir) {
   if (currentIndex < 0) return;
   skipDir = dir > 0 ? 1 : -1;
 
-  /* волна-переход авроры: старый цвет тает в новый */
-  mergeGlow();
-
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
-  }
+  haptic('light');
 
   /* контейнер обложки пружиной возвращаем на место; уход старой и приезд
      новой обложки делает двухслойный кроссфейд setCoverArt */
@@ -13418,9 +13530,6 @@ function miniSwipe(dir) {
   skipDir = dir > 0 ? 1 : -1;
   miniSwapX = dir > 0 ? 18 : -18;
 
-  /* волна-переход авроры — синхронно с уездом текста */
-  mergeGlow();
-
   miniInfo.style.transition = 'transform 150ms var(--ease-out), opacity 150ms ease';
   miniInfo.style.transform = 'translateX(' + (dir > 0 ? -34 : 34) + 'px)';
   miniInfo.style.opacity = '0';
@@ -13430,9 +13539,7 @@ function miniSwipe(dir) {
     miniCover.style.opacity = '0.25';
   }
 
-  if (tg && tg.HapticFeedback) {
-    try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
-  }
+  haptic('light');
 
   clearTimeout(miniSwipeTimer);
   miniSwipeTimer = setTimeout(() => {
@@ -13702,7 +13809,7 @@ function miniSwipe(dir) {
       headRow.addEventListener('click', (e) => {
         if (e.target.closest('button, a, input, .switch')) return;
         sheet.classList.toggle('is-medium');
-        hapticTap();
+        haptic('selection');
       });
     }
   });
@@ -13902,30 +14009,8 @@ window.addEventListener('resize', () => closeCtxMenu());
   const eqResetBtn = $('eqResetBtn');
   if (eqResetBtn) eqResetBtn.addEventListener('click', () => setEqPreset('flat'));
 
-  // Кроссфейд слайдер с корректным заполнением трека
-  function updateCrossfadeFill(sec) {
-    const el = $('crossfadeLevel');
-    if (el) el.style.setProperty('--fill', Math.round((Number(sec) / 3) * 100) + '%');
-  }
-
-  const cfLevel = $('crossfadeLevel');
-  const cfVal = $('crossfadeVal');
-  if (cfLevel && cfVal) {
-    cfLevel.value = String(settings.crossfade || 0);
-    cfVal.textContent = settings.crossfade > 0 ? (settings.crossfade + ' сек') : 'Выкл';
-    updateCrossfadeFill(settings.crossfade || 0);
-    cfLevel.addEventListener('input', (e) => {
-      settings.crossfade = Number(e.target.value);
-      cfVal.textContent = settings.crossfade > 0 ? (settings.crossfade + ' сек') : 'Выкл';
-      updateCrossfadeFill(settings.crossfade);
-    });
-    cfLevel.addEventListener('change', saveSettings);
-  }
-
   // Обновление подсветки текста в такт музыке
-  audio.addEventListener('timeupdate', () => {
-    syncLyricsHighlight(false);
-  });
+  // (перенесено в единый timeupdate-обработчик)
   // Отслеживание ручного скролла текстов (при ручном листании не боремся с пользователем, через 2.4с возвращаем автоскролл)
   let userScrollTimeout = null;
   const lyricsContentEl = $('lyricsContent');
@@ -13946,7 +14031,6 @@ window.addEventListener('resize', () => closeCtxMenu());
   loadSpeed();
   paintSpeed();
   loadMyStats();
-  loadSearchHistory();
   syncSearchClear();
   setPlayingUI(false);          // сразу помечаем: ничего не играет
 
