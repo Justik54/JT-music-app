@@ -3611,5 +3611,31 @@
     "cover": "https://images.genius.com/8365a9b492c2db76ca8498b013299d8f.1000x1000x1.png",
     "duration": 139,
     "id": "pl5syj"
+  },
+  {
+    "title": "Твоего тепла",
+    "artist": "MAYOT (Ft. FENDIGLOCK)",
+    "artist_image": "https://images.genius.com/3caaf4cc1e269e806bc0cc9b0283623e.1000x800x1.jpg",
+    "artist_url": "https://genius.com/artists/Mayot",
+    "album": "ЗАПРАВКА КИД 3",
+    "year": "2022",
+    "release": "2022-12-23",
+    "featuring": [
+      "FENDIGLOCK"
+    ],
+    "producer": [
+      "luvxomea"
+    ],
+    "writers": [
+      "MAYOT",
+      "FENDIGLOCK",
+      "luvxomea"
+    ],
+    "label": "CPLUS",
+    "lyrics": "",
+    "src": "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/ef0d965b93674079af30391222a0f4ce.mp3",
+    "cover": "https://pomf2.lain.la/f/jbztkrey.jpg",
+    "duration": 170,
+    "id": "1lcs4m5"
   }
 ]
