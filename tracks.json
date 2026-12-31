@@ -3708,5 +3708,33 @@
     "cover": "https://images.genius.com/1d508b8364a1425a59d0b232adc2b821.1000x1000x1.jpg",
     "duration": 245,
     "id": "1iv626q"
+  },
+  {
+    "title": "Повезло",
+    "artist": "MAYOT (Ft. OG Buda)",
+    "artist_image": "https://images.genius.com/3caaf4cc1e269e806bc0cc9b0283623e.1000x800x1.jpg",
+    "artist_url": "https://genius.com/artists/Mayot",
+    "album": "З4ПРАВК4 КИД",
+    "year": "2024",
+    "release": "2024-05-10",
+    "featuring": [
+      "OG Buda"
+    ],
+    "producer": [
+      "Wex",
+      "Renzy"
+    ],
+    "writers": [
+      "MAYOT",
+      "OG Buda",
+      "Wex",
+      "Renzy"
+    ],
+    "label": "MELON MUSIC, RNDM CREW",
+    "lyrics": "",
+    "src": "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/d7d05d6f49b043bebb0f449db4577af0.mp3",
+    "cover": "https://pomf2.lain.la/f/u655aeeo.jpg",
+    "duration": 127,
+    "id": "1amnge1"
   }
 ]
