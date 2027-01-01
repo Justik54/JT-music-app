@@ -3761,5 +3761,31 @@
     "cover": "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/97a36f7f811c4d189047fa36fe85db91.jpg",
     "duration": 129,
     "id": "1n5186v"
+  },
+  {
+    "title": "РАТАТАТАТА",
+    "artist": "MORGENSHTERN & Витя АК",
+    "artist_image": "https://images.genius.com/f4ec2c4369ac7d66099cba8bc53232c3.1000x1000x1.png",
+    "artist_url": "https://genius.com/artists/Morgenshtern",
+    "album": "ЛЕГЕНДАРНАЯ ПЫЛЬ",
+    "year": "2020",
+    "release": "2020-01-17",
+    "featuring": [],
+    "producer": [
+      "SLAVA MARLOW",
+      "Beat Maker Tip",
+      "Светлана Лаки"
+    ],
+    "writers": [
+      "MORGENSHTERN",
+      "Витя АК",
+      "SLAVA MARLOW"
+    ],
+    "label": "Atlantic Records Russia, S&P Records",
+    "lyrics": "",
+    "src": "https://raw.githubusercontent.com/Justik54/JT-music-app-audio/main/audio/da3ea78d94164d69b23673bba05cfecf.mp3",
+    "cover": "https://images.genius.com/7b3d7ccbce30db6cf63b76753cd7bd4e.1000x1000x1.png",
+    "duration": 118,
+    "id": "1j8qqbz"
   }
 ]
